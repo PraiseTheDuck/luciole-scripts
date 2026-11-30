@@ -229,14 +229,20 @@ _collect_rows() {
         LC_ALL=C sort -z)
 }
 
-_get_dialog_bin() {
-    if [[ -x "$SCRIPT_DIR/luciole-dialog" ]]; then
-        printf "%s" "$SCRIPT_DIR/luciole-dialog"
-    elif [[ -x "$ROOT_DIR/.dialog/luciole-dialog" ]]; then
-        printf "%s" "$ROOT_DIR/.dialog/luciole-dialog"
-    elif command -v "luciole-dialog" &>/dev/null; then
-        command -v "luciole-dialog"
+_dmenu_pick() {
+    local prompt=$1
+    local selection=""
+    shift
+
+    if ! command -v "noctalia" &>/dev/null; then
+        printf "Noctalia is required for the dmenu picker.\n" >&2
+        return 1
     fi
+
+    selection=$(printf "%s\n" "$@" | noctalia dmenu -p "$prompt") || return 1
+    selection=${selection%$'\n'}
+    [[ -z "$selection" ]] && return 1
+    printf "%s" "${selection#*$'\t'}"
 }
 
 _choose_category() {
@@ -244,7 +250,6 @@ _choose_category() {
     local cat_name=""
     local cat_display=""
     local count=0
-    local dialog_bin=""
     local user_selection=""
     local -a items=()
 
@@ -253,39 +258,12 @@ _choose_category() {
         cat_display=$(_i18n "$cat_name")
         count=$(find "$cat_dir" -name '.*' -prune -o -type f -printf '.' 2>/dev/null | wc -c)
         count=${count//[[:space:]]/}
-        items+=("$cat_display ($count)"$'\t'""$'\t'"$cat_name")
+        items+=("$cat_display ($count)"$'\t'"$cat_name")
     done < <(find "$SCRIPT_DIR" -mindepth 1 -maxdepth 1 -type d ! -name '.*' -print0 2>/dev/null | LC_ALL=C sort -z)
 
     ((${#items[@]} == 0)) && return 1
 
-    dialog_bin=$(_get_dialog_bin)
-    if [[ -n "$dialog_bin" ]]; then
-        user_selection=$(printf "%s\n" "${items[@]}" | "$dialog_bin" --title "$(_i18n 'Categories')" --width 450 --height 490 2>/dev/null) || return 1
-    elif command -v "zenity" &>/dev/null; then
-        local -a dialog=(--title "$(_i18n 'Categories')" --list --no-markup --width=450 --height=490)
-        dialog+=(--column "$(_i18n 'Category')" --column "Name" --hide-column=2 --print-column=2)
-        for cat_dir in "${items[@]}"; do
-            local disp="" val=""
-            disp="${cat_dir%%$'\t'*}"
-            val="${cat_dir##*$'\t'}"
-            dialog+=("$disp" "$val")
-        done
-        user_selection=$(GDK_BACKEND=x11 zenity "${dialog[@]}" --ok-label "$(_i18n 'OK')" --cancel-label "$(_i18n 'Cancel')" 2>/dev/null) || return 1
-    elif command -v "yad" &>/dev/null; then
-        local -a dialog=(--title "$(_i18n 'Categories')" --list --no-markup --width=450 --height=490)
-        dialog+=(--column "$(_i18n 'Category')" --column "Name" --hide-column=2 --print-column=2)
-        for cat_dir in "${items[@]}"; do
-            local disp="" val=""
-            disp="${cat_dir%%$'\t'*}"
-            val="${cat_dir##*$'\t'}"
-            dialog+=("$disp" "$val")
-        done
-        user_selection=$(GDK_BACKEND=x11 yad "${dialog[@]}" --button="$(_i18n 'Cancel'):1" --button="$(_i18n 'OK'):0" 2>/dev/null) || return 1
-        user_selection=${user_selection%|}
-    else
-        printf "A dialog tool is required: luciole-dialog, zenity, or yad.\n" >&2
-        return 1
-    fi
+    user_selection=$(_dmenu_pick "$(_i18n 'Categories')" "${items[@]}") || return 1
 
     user_selection=${user_selection%$'\n'}
     [[ -z "$user_selection" ]] && return 1
@@ -298,55 +276,23 @@ _show_action_dialog() {
     local has_back=${2:-false}
     local i=0
     local user_selection=""
-    local dialog_bin=""
     local -a items=()
 
     if [[ "$has_back" == "true" ]]; then
-        items+=("← $(_i18n 'Back')"$'\t'""$'\t'"__BACK__")
+        items+=("← $(_i18n 'Back')"$'\t'"__BACK__")
     else
-        items+=("← $(_i18n 'Categories')"$'\t'""$'\t'"__ALL_CATEGORIES__")
+        items+=("← $(_i18n 'Categories')"$'\t'"__ALL_CATEGORIES__")
     fi
 
     for i in "${!ROW_PATH[@]}"; do
         if [[ -n "${ROW_FOLDER[$i]}" ]]; then
-            items+=("${ROW_DISPLAY[$i]}"$'\t'"${ROW_FOLDER[$i]}"$'\t'"${ROW_PATH[$i]}")
+            items+=("${ROW_DISPLAY[$i]} — ${ROW_FOLDER[$i]}"$'\t'"${ROW_PATH[$i]}")
         else
-            items+=("${ROW_DISPLAY[$i]}"$'\t'""$'\t'"${ROW_PATH[$i]}")
+            items+=("${ROW_DISPLAY[$i]}"$'\t'"${ROW_PATH[$i]}")
         fi
     done
 
-    dialog_bin=$(_get_dialog_bin)
-    if [[ -n "$dialog_bin" ]]; then
-        user_selection=$(printf "%s\n" "${items[@]}" | "$dialog_bin" --title "$title" --width 450 --height 490 2>/dev/null) || return 1
-    elif command -v "zenity" &>/dev/null; then
-        local -a dialog=(--title "$title" --list --no-markup --width=450 --height=490)
-        dialog+=(--column "Action" --column "$(_i18n 'Directory')" --column "Path" --hide-column=3 --print-column=3)
-        if [[ "$has_back" == "true" ]]; then
-            dialog+=("← $(_i18n 'Back')" "" "__BACK__")
-        else
-            dialog+=("← $(_i18n 'Categories')" "" "__ALL_CATEGORIES__")
-        fi
-        for i in "${!ROW_PATH[@]}"; do
-            dialog+=("${ROW_DISPLAY[$i]}" "${ROW_FOLDER[$i]}" "${ROW_PATH[$i]}")
-        done
-        user_selection=$(GDK_BACKEND=x11 zenity "${dialog[@]}" --ok-label "$(_i18n 'OK')" --cancel-label "$(_i18n 'Cancel')" 2>/dev/null) || return 1
-    elif command -v "yad" &>/dev/null; then
-        local -a dialog=(--title "$title" --list --no-markup --width=450 --height=490)
-        dialog+=(--column "Action" --column "$(_i18n 'Directory')" --column "Path" --hide-column=3 --print-column=3)
-        if [[ "$has_back" == "true" ]]; then
-            dialog+=("← $(_i18n 'Back')" "" "__BACK__")
-        else
-            dialog+=("← $(_i18n 'Categories')" "" "__ALL_CATEGORIES__")
-        fi
-        for i in "${!ROW_PATH[@]}"; do
-            dialog+=("${ROW_DISPLAY[$i]}" "${ROW_FOLDER[$i]}" "${ROW_PATH[$i]}")
-        done
-        user_selection=$(GDK_BACKEND=x11 yad "${dialog[@]}" --button="$(_i18n 'Cancel'):1" --button="$(_i18n 'OK'):0" 2>/dev/null) || return 1
-        user_selection=${user_selection%|}
-    else
-        printf "A dialog tool is required: luciole-dialog, zenity, or yad.\n" >&2
-        return 1
-    fi
+    user_selection=$(_dmenu_pick "$title" "${items[@]}") || return 1
 
     user_selection=${user_selection%$'\n'}
     [[ -z "$user_selection" ]] && return 1
@@ -362,7 +308,6 @@ _choose_subdir() {
     local total=0
     local i=0
     local user_selection=""
-    local dialog_bin=""
     local -a subdirs=()
     local -a labels=()
     local -a counts=()
@@ -383,38 +328,13 @@ _choose_subdir() {
 
     ((${#subdirs[@]} == 0)) && return 1
 
-    items+=("$(_i18n 'Actions') ($total)"$'\t'""$'\t'"__ALL__")
+    items+=("$(_i18n 'Actions') ($total)"$'\t'"__ALL__")
     for i in "${!subdirs[@]}"; do
-        items+=("${labels[$i]} (${counts[$i]})"$'\t'""$'\t'"${subdirs[$i]}")
+        items+=("${labels[$i]} (${counts[$i]})"$'\t'"${subdirs[$i]}")
     done
-    items+=("← $(_i18n 'Categories')"$'\t'""$'\t'"__ALL_CATEGORIES__")
+    items+=("← $(_i18n 'Categories')"$'\t'"__ALL_CATEGORIES__")
 
-    dialog_bin=$(_get_dialog_bin)
-    if [[ -n "$dialog_bin" ]]; then
-        user_selection=$(printf "%s\n" "${items[@]}" | "$dialog_bin" --title "$_category_display" --width 450 --height 490 2>/dev/null) || return 1
-    elif command -v "zenity" &>/dev/null; then
-        local -a dialog=(--title "$_category_display" --list --no-markup --width=450 --height=490)
-        dialog+=(--column "$(_i18n 'Directory')" --column "Path" --hide-column=2 --print-column=2)
-        dialog+=("$(_i18n 'Actions') ($total)" "__ALL__")
-        for i in "${!subdirs[@]}"; do
-            dialog+=("${labels[$i]} (${counts[$i]})" "${subdirs[$i]}")
-        done
-        dialog+=("← $(_i18n 'Categories')" "__ALL_CATEGORIES__")
-        user_selection=$(GDK_BACKEND=x11 zenity "${dialog[@]}" --ok-label "$(_i18n 'OK')" --cancel-label "$(_i18n 'Cancel')" 2>/dev/null) || return 1
-    elif command -v "yad" &>/dev/null; then
-        local -a dialog=(--title "$_category_display" --list --no-markup --width=450 --height=490)
-        dialog+=(--column "$(_i18n 'Directory')" --column "Path" --hide-column=2 --print-column=2)
-        dialog+=("$(_i18n 'Actions') ($total)" "__ALL__")
-        for i in "${!subdirs[@]}"; do
-            dialog+=("${labels[$i]} (${counts[$i]})" "${subdirs[$i]}")
-        done
-        dialog+=("← $(_i18n 'Categories')" "__ALL_CATEGORIES__")
-        user_selection=$(GDK_BACKEND=x11 yad "${dialog[@]}" --button="$(_i18n 'Cancel'):1" --button="$(_i18n 'OK'):0" 2>/dev/null) || return 1
-        user_selection=${user_selection%|}
-    else
-        printf "A dialog tool is required: luciole-dialog, zenity, or yad.\n" >&2
-        return 1
-    fi
+    user_selection=$(_dmenu_pick "$_category_display" "${items[@]}") || return 1
 
     user_selection=${user_selection%$'\n'}
     [[ -z "$user_selection" ]] && return 1

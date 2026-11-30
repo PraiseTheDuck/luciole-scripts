@@ -17,7 +17,7 @@ Luciole only scans the first level of the scripts folder and caps the display at
 - **13 visible category launchers** in the scripts folder.
 - **290 real actions** hidden in `.luciole-actions/` (Luciole ignores hidden names).
 
-Clicking a launcher opens a **native Wayland dialog** (no GTK, no Qt) listing the actions of that category. The dialog follows Noctalia theme colors automatically.
+Clicking a launcher opens the **Noctalia dmenu picker** (`noctalia dmenu`) listing the actions of that category. It uses the running Noctalia launcher, so there is no extra dialog binary, GTK or Qt dependency.
 
 ## Install
 
@@ -54,8 +54,9 @@ Then reopen **Scripts** in Luciole (or restart it).
 ## Requirements
 
 - **Luciole**
+- **Noctalia** running (the category menus use `noctalia dmenu`)
 - `bash`, coreutils, `grep`, `sed`
-- `zenity` or `yad` as fallback if the native dialog fails to build
+- `zenity` or `yad` only for actions that open a file picker or progress dialog
 
 Each action checks its own dependencies (FFmpeg, ImageMagick, Poppler, etc.) at runtime.
 

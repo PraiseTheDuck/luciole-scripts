@@ -94,10 +94,10 @@ Usage:
 
 Usage modes:
   categories   (default) Install one launcher per category. Each launcher
-               opens a dialog with the actions of that category, grouped by
-               their upstream subfolder. The actions are kept in a hidden
-               folder, so Luciole's $MAX_SCRIPTS-entry limit no longer forces a
-               subset: the whole collection stays available.
+               opens the Noctalia dmenu picker with the actions of that
+               category, grouped by their upstream subfolder. The actions are
+               kept in a hidden folder, so Luciole's $MAX_SCRIPTS-entry limit
+               no longer forces a subset: the whole collection stays available.
   flat         Install the selected actions directly in the scripts folder.
                Luciole displays at most $MAX_SCRIPTS entries in this mode.
 
@@ -417,10 +417,6 @@ _missing_basic_commands() {
     command -v "xdg-open" &>/dev/null || missing+=("xdg-open")
     command -v "bwrap" &>/dev/null || missing+=("bwrap")
 
-    if ! command -v "zenity" &>/dev/null && ! command -v "yad" &>/dev/null; then
-        missing+=("zenity-or-yad")
-    fi
-
     if ((${#missing[@]} > 0)); then
         printf "%s\n" "${missing[@]}"
     fi
@@ -472,7 +468,6 @@ _install_dependencies() {
         "xdg-open") pkg="xdg-utils" ;;
         "bwrap") pkg="bubblewrap" ;;
         "file") pkg="file" ;;
-        "zenity-or-yad") pkg="zenity" ;;
         *) continue ;;
         esac
         packages+=("$pkg")
@@ -503,6 +498,10 @@ _check_dependencies() {
     local -a missing=()
     local cmd=""
 
+    if ! command -v "noctalia" &>/dev/null; then
+        _warn "Noctalia is required: the category menus use 'noctalia dmenu'."
+    fi
+
     mapfile -t missing < <(_missing_basic_commands)
     ((${#missing[@]} == 0)) && return 0
 
@@ -512,9 +511,6 @@ _check_dependencies() {
 
     for cmd in "${missing[@]}"; do
         case "$cmd" in
-        "zenity-or-yad")
-            _warn "Install zenity or yad: Luciole starts scripts without a terminal, so dialogs are required."
-            ;;
         "bwrap")
             _warn "Install bubblewrap to keep the optional command sandbox. Actions still run without it."
             ;;
@@ -1047,19 +1043,6 @@ _install_categories() {
     mkdir -p -- "$STORE_DIR"
     chmod u+rwx,go-w -- "$STORE_DIR"
     install -m 0755 -- "$CATEGORY_MENU_SOURCE" "$STORE_DIR/menu.sh"
-
-    # Build and install the native Noctalia/Wayland dialog
-    if [[ -d "$SCRIPT_DIR/.dialog" ]]; then
-        if [[ ! -x "$SCRIPT_DIR/.dialog/luciole-dialog" ]]; then
-            _info "Compiling native Noctalia UI dialog (luciole-dialog)..."
-            make -C "$SCRIPT_DIR/.dialog" &>/dev/null || _warn "Could not compile luciole-dialog; zenity/yad fallback will be used."
-        fi
-        if [[ -x "$SCRIPT_DIR/.dialog/luciole-dialog" ]]; then
-            install -m 0755 -- "$SCRIPT_DIR/.dialog/luciole-dialog" "$STORE_DIR/luciole-dialog"
-            mkdir -p -- "$HOME/.local/bin"
-            install -m 0755 -- "$SCRIPT_DIR/.dialog/luciole-dialog" "$HOME/.local/bin/luciole-dialog"
-        fi
-    fi
 
     # Preserve the upstream group subfolders in the hidden store. The menu
     # script uses them as the second column of the category dialog.
