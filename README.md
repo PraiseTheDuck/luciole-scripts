@@ -7,7 +7,8 @@ Custom actions for the [Luciole](https://github.com/noctalia-dev/luciole) file m
 
 ## DEMO
 
-https://github.com/user-attachments/assets/f2b56156-21d1-4b29-80f7-5a4443038cd7
+
+https://github.com/user-attachments/assets/ea3eaf9a-3a36-4d74-8c65-8a832bca8b9b
 
 
 ## How it works
