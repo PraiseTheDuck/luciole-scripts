@@ -231,7 +231,15 @@ _collect_rows() {
 
 _dmenu_pick() {
     local prompt=$1
+    local item=""
+    local label=""
     local selection=""
+    local i=0
+    local -a labels=()
+    local -a values=()
+    local -A used=()
+    local base=""
+    local n=2
     shift
 
     if ! command -v "noctalia" &>/dev/null; then
@@ -239,10 +247,31 @@ _dmenu_pick() {
         return 1
     fi
 
-    selection=$(printf "%s\n" "$@" | noctalia dmenu -p "$prompt") || return 1
+    # Only the label is sent to dmenu; the value stays hidden locally.
+    for item in "$@"; do
+        label=${item%%$'\t'*}
+        values+=("${item#*$'\t'}")
+        base=$label
+        n=2
+        while [[ -n "${used[$label]:-}" ]]; do
+            label="$base ($n)"
+            n=$((n + 1))
+        done
+        used["$label"]=1
+        labels+=("$label")
+    done
+
+    selection=$(printf "%s\n" "${labels[@]}" | noctalia dmenu -p "$prompt") || return 1
     selection=${selection%$'\n'}
     [[ -z "$selection" ]] && return 1
-    printf "%s" "${selection#*$'\t'}"
+
+    for i in "${!labels[@]}"; do
+        if [[ "${labels[$i]}" == "$selection" ]]; then
+            printf "%s" "${values[$i]}"
+            return 0
+        fi
+    done
+    printf "%s" "$selection"
 }
 
 _choose_category() {
@@ -285,11 +314,7 @@ _show_action_dialog() {
     fi
 
     for i in "${!ROW_PATH[@]}"; do
-        if [[ -n "${ROW_FOLDER[$i]}" ]]; then
-            items+=("${ROW_DISPLAY[$i]} — ${ROW_FOLDER[$i]}"$'\t'"${ROW_PATH[$i]}")
-        else
-            items+=("${ROW_DISPLAY[$i]}"$'\t'"${ROW_PATH[$i]}")
-        fi
+        items+=("${ROW_DISPLAY[$i]}"$'\t'"${ROW_PATH[$i]}")
     done
 
     user_selection=$(_dmenu_pick "$title" "${items[@]}") || return 1
