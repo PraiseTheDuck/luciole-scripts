@@ -167,34 +167,28 @@ _folder_display_name() {
 _run_action() {
     local target=$1
     shift
+    local allowed=""
+    local found="false"
 
-    case "$target" in
-    "$_category_dir"/*) ;;
-    *)
+    for allowed in "${ROW_PATH[@]}"; do
+        if [[ "$target" == "$allowed" ]]; then
+            found="true"
+            break
+        fi
+    done
+
+    if [[ "$found" != "true" ]]; then
         printf "Invalid action path: %s\n" "$target" >&2
-        return 1
-        ;;
-    esac
-
-    if [[ ! -f "$target" ]]; then
-        printf "Action not found: %s\n" "$target" >&2
         return 1
     fi
 
-    if [[ ! -x "$target" ]]; then
+    if [[ ! -f "$target" || ! -x "$target" ]]; then
         printf "Action is not executable: %s\n" "$target" >&2
         return 1
     fi
 
     exec "$target" "$@"
 }
-
-if [[ "$_mode" == "run" ]]; then
-    target="${1:-}"
-    shift || true
-    _run_action "$target" "$@"
-    exit $?
-fi
 
 declare -a ROW_FOLDER=()
 declare -a ROW_DISPLAY=()
@@ -228,6 +222,14 @@ _collect_rows() {
     done < <(find "$root" -name '.*' -prune -o -type f -print0 2>/dev/null |
         LC_ALL=C sort -z)
 }
+
+if [[ "$_mode" == "run" ]]; then
+    target="${1:-}"
+    shift || true
+    _collect_rows "$_category_dir" "true"
+    _run_action "$target" "$@"
+    exit $?
+fi
 
 _dmenu_pick() {
     local prompt=$1
@@ -271,7 +273,7 @@ _dmenu_pick() {
             return 0
         fi
     done
-    printf "%s" "$selection"
+    return 1
 }
 
 _choose_category() {

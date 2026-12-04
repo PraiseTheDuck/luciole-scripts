@@ -59,7 +59,9 @@ Then reopen **Scripts** in Luciole (or restart it).
 - `bash`, coreutils, `grep`, `sed`
 - `zenity` or `yad` only for actions that open a file picker or progress dialog
 
-Each action checks its own dependencies (FFmpeg, ImageMagick, Poppler, etc.) at runtime.
+`./install.sh` only copies the selected actions. It does not install packages. If a basic command is missing, the installer prints its name and continues.
+
+Each action checks the commands it needs when it runs. If any are missing, it shows the whole list and stops. Install those programs yourself. When the system package manager is apt-get, dnf, pacman, zypper, or xbps-install, the list also names the matching package.
 
 ## Add your own action
 

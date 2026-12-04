@@ -150,7 +150,9 @@ _prepare_input() {
     local msg=""
 
     # shellcheck disable=SC2086
+    set -f
     data=$(cat -- $input_files 2>/dev/null)
+    set +f
     ips=$(_extract_ips "$data")
 
     if [[ -z "$ips" ]]; then

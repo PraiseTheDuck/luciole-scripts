@@ -96,7 +96,12 @@ _main_task() {
             continue
         fi
 
-        std_output=$(tr "\n" " " <<<"$std_output")
+        local -a similar_files=()
+        local similar_file=""
+        while IFS= read -r similar_file; do
+            [[ -z "$similar_file" ]] && continue
+            similar_files+=("$similar_file")
+        done <<<"$std_output"
 
         # Determine the image viewer.
         local image_viewer=""
@@ -111,13 +116,9 @@ _main_task() {
 
         # Open the similar images in a viewer.
         if [[ "$image_viewer" == *"eog" ]]; then
-            # If the viewer is Eye of GNOME (eog),
-            # ensure a new instance is opened.
-            # shellcheck disable=SC2086
-            eval $image_viewer --new-instance -- $std_output
+            "$image_viewer" --new-instance -- "${similar_files[@]}"
         else
-            # shellcheck disable=SC2086
-            eval $image_viewer -- $std_output
+            "$image_viewer" -- "${similar_files[@]}"
         fi
     done
 }

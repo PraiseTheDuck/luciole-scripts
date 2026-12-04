@@ -114,8 +114,6 @@ Options:
       --dry-run           Show what would be installed, change nothing.
   -f, --force             Allow more than $MAX_SCRIPTS scripts in flat mode, and
                           overwrite existing scripts that are not ours.
-      --install-deps      Try to install the missing basic dependencies.
-      --no-deps           Skip the dependency check.
   -y, --yes               Do not ask for confirmation.
 
 Without a selection option, an interactive menu is shown. In categories mode
@@ -422,81 +420,8 @@ _missing_basic_commands() {
     fi
 }
 
-_run_admin() {
-    if command -v "sudo" &>/dev/null; then
-        sudo "$@"
-    else
-        "$@"
-    fi
-}
-
-_install_dependencies() {
-    local -a missing=()
-    local -a packages=()
-    local cmd=""
-    local pkg=""
-    local manager=""
-
-    mapfile -t missing < <(_missing_basic_commands)
-    ((${#missing[@]} == 0)) && return 0
-
-    if command -v "apt-get" &>/dev/null; then
-        manager="apt-get"
-    elif command -v "dnf" &>/dev/null; then
-        manager="dnf"
-    elif command -v "pacman" &>/dev/null; then
-        manager="pacman"
-    elif command -v "zypper" &>/dev/null; then
-        manager="zypper"
-    elif command -v "xbps-install" &>/dev/null; then
-        manager="xbps-install"
-    else
-        _warn "No supported package manager found. Install these commands manually:"
-        printf "  %s\n" "${missing[@]}"
-        return 1
-    fi
-
-    for cmd in "${missing[@]}"; do
-        case "$cmd" in
-        "pstree") pkg="psmisc" ;;
-        "pgrep")
-            case "$manager" in
-            "apt-get" | "zypper" | "xbps-install") pkg="procps" ;;
-            *) pkg="procps-ng" ;;
-            esac
-            ;;
-        "xdg-open") pkg="xdg-utils" ;;
-        "bwrap") pkg="bubblewrap" ;;
-        "file") pkg="file" ;;
-        *) continue ;;
-        esac
-        packages+=("$pkg")
-    done
-
-    ((${#packages[@]} == 0)) && return 0
-
-    case "$manager" in
-    "apt-get")
-        _run_admin apt-get update && _run_admin apt-get install -y "${packages[@]}"
-        ;;
-    "dnf")
-        _run_admin dnf install -y "${packages[@]}"
-        ;;
-    "pacman")
-        _run_admin pacman -S --needed --noconfirm "${packages[@]}"
-        ;;
-    "zypper")
-        _run_admin zypper --non-interactive install "${packages[@]}"
-        ;;
-    "xbps-install")
-        _run_admin xbps-install -Sy "${packages[@]}"
-        ;;
-    esac
-}
-
 _check_dependencies() {
     local -a missing=()
-    local cmd=""
 
     if ! command -v "noctalia" &>/dev/null; then
         _warn "Noctalia is required: the category menus use 'noctalia dmenu'."
@@ -507,15 +432,9 @@ _check_dependencies() {
 
     _warn "Some basic commands are missing:"
     printf "  %s\n" "${missing[@]}"
-    _warn "Actions may fail until they are installed. Use --install-deps to try an automatic install."
-
-    for cmd in "${missing[@]}"; do
-        case "$cmd" in
-        "bwrap")
-            _warn "Install bubblewrap to keep the optional command sandbox. Actions still run without it."
-            ;;
-        esac
-    done
+    _warn "Install them manually. Actions that need a missing command will fail until it is available."
+    printf "%s\n" "${missing[@]}" | grep -qx "bwrap" &&
+        _warn "Without bwrap, actions still run, but the optional command sandbox stays off."
 }
 
 # -----------------------------------------------------------------------------
@@ -532,8 +451,6 @@ OPT_RECOMMENDED="false"
 OPT_LIST="false"
 OPT_DRY_RUN="false"
 OPT_FORCE="false"
-OPT_INSTALL_DEPS="false"
-OPT_SKIP_DEPS="false"
 OPT_YES="false"
 LANG_OPTION="auto"
 
@@ -1165,8 +1082,6 @@ _main() {
             ;;
         --dry-run) OPT_DRY_RUN="true" ;;
         -f | --force) OPT_FORCE="true" ;;
-        --install-deps) OPT_INSTALL_DEPS="true" ;;
-        --no-deps) OPT_SKIP_DEPS="true" ;;
         -y | --yes) OPT_YES="true" ;;
         *)
             _error "Unknown option: $arg"
@@ -1297,12 +1212,7 @@ _main() {
     fi
 
     if [[ "$OPT_DRY_RUN" != "true" ]]; then
-        if [[ "$OPT_SKIP_DEPS" != "true" ]]; then
-            _check_dependencies
-            if [[ "$OPT_INSTALL_DEPS" == "true" ]]; then
-                _install_dependencies || _warn "Dependency installation failed."
-            fi
-        fi
+        _check_dependencies
 
         if [[ "$OPT_YES" != "true" && -t 0 ]]; then
             if [[ "$MODE" == "categories" ]]; then

@@ -32,7 +32,6 @@ _main_task() {
 
     # Run the main process.
     std_output=$(_run_in_sandbox "$output_dir" "true" axel \
-        --insecure \
         --num-connections=10 \
         --timeout="$timeout_value" \
         --output="$output_dir" \
@@ -79,7 +78,9 @@ _prepare_input() {
     local msg=""
 
     # shellcheck disable=SC2086
+    set -f
     data=$(cat -- $input_files 2>/dev/null)
+    set +f
     urls=$(_extract_urls "$data")
 
     # If there are no valid URLs in the files,

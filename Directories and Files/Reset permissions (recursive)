@@ -15,6 +15,8 @@ _main() {
 
     local msg=""
     msg+="$(_i18n 'This action will reset the permissions recursively.')"
+    msg+="\n"
+    msg+="$(_i18n 'Directories become 0777 minus the current umask. Files become 0666 minus the current umask.')"
     msg+="\n\n"
     msg+="$(_i18n 'Would you like to continue?')"
     if ! _display_question_box "$msg"; then
@@ -33,6 +35,9 @@ _reset_permissions() {
     local std_output=""
     local find_args=""
 
+    # Names such as '*' must not expand to other files in the working directory.
+    set -f
+
     # List of sensitive directories to apply strict permissions (700).
     local sensitive_dirs=(
         ".gnupg"
@@ -45,7 +50,6 @@ _reset_permissions() {
         ".curlrc"
         ".git-credentials"
         ".gitconfig"
-        ".lesshsQ"
         ".lesshst"
         ".my.cnf"
         ".mysql_history"
@@ -152,6 +156,7 @@ _reset_permissions() {
     find_args+=(-type f -exec chmod "$new_permission" -- {} +)
     std_output=$(find "${find_args[@]}" 2>&1)
     _check_output "$?" "$std_output" "" ""
+    set +f
 }
 
 _main "$@"

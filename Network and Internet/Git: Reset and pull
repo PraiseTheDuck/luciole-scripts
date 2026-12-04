@@ -17,6 +17,14 @@ _main() {
     _display_wait_box ""
     input_files=$(_get_files "par_type=directory; par_max_items=20")
 
+    local msg=""
+    msg+="$(_i18n 'This will destroy untracked files, ignored files, local changes, and the reflog.')"
+    msg+=$'\n\n'
+    msg+="$(_i18n 'Would you like to continue?')"
+    if ! _display_question_box "$msg"; then
+        _exit_script
+    fi
+
     # Execute the function '_main_task' for each file in parallel.
     _run_task_parallel "$input_files" "$output_dir"
 

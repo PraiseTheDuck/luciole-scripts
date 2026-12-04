@@ -16,10 +16,6 @@ _main() {
     input_files=$(_get_files "par_type=file")
     output_dir=$(_get_output_dir "par_use_same_dir=true")
 
-    # Default password for testing encrypted archives.
-    TASK_PASSWORD="null"
-    export TASK_PASSWORD
-
     # Execute the function '_get_dependencies' for each file in parallel.
     export -f \
         _all_commands_exists \
@@ -423,8 +419,15 @@ _run_command() {
         elif _command_exists "7za"; then
             _run_in_sandbox "$output_dir" "false" 7za "$@"
         else
-            _run_in_sandbox "$output_dir" "false" \
-                "$(compgen -c 7z | head -n 1)" "$@"
+            return 1
+        fi
+    }
+
+    __cmd_tar() {
+        if tar --restrict --version &>/dev/null; then
+            _run_in_sandbox "$output_dir" "false" tar --restrict "$@"
+        else
+            _run_in_sandbox "$output_dir" "false" tar "$@"
         fi
     }
 
@@ -443,9 +446,10 @@ _run_command() {
     # Use a local temporary directory to work.
     __temp_dir_push || return 1
 
+    # Try the placeholder password "null" before asking the user.
     case "$command" in
     "7za")
-        std_output=$(__cmd_7z x -aoa -p"$TASK_PASSWORD" -- "$input_file" 2>&1)
+        std_output=$(__cmd_7z x -aoa -p"null" -- "$input_file" 2>&1)
         exit_code=$?
 
         if ((exit_code != 0)) && grep --quiet --ignore-case "wrong password" <<<"$std_output"; then
@@ -459,7 +463,7 @@ _run_command() {
         ;;
     "ar") std_output=$(_run_in_sandbox "$output_dir" "false" ar x -- "$input_file" 2>&1) ;;
     "bsdtar")
-        std_output=$(_run_in_sandbox "$output_dir" "false" bsdtar --passphrase "$TASK_PASSWORD" -xf "$input_file" 2>&1)
+        std_output=$(_run_in_sandbox "$output_dir" "false" bsdtar --passphrase "null" -xf "$input_file" 2>&1)
         exit_code=$?
 
         if ((exit_code != 0)) && grep --quiet --ignore-case "incorrect passphrase" <<<"$std_output"; then
@@ -485,7 +489,7 @@ _run_command() {
             local temp_dir_extract_tar=""
             temp_dir_extract_tar=$(_make_temp_dir_local "$output_dir" "$filename")
             mv -- "$filename" "$temp_dir_extract_tar/$filename"
-            std_output=$(_run_in_sandbox "$output_dir" "false" tar --extract --file="$temp_dir_extract_tar/$filename" 2>&1)
+            std_output=$(__cmd_tar --extract --file="$temp_dir_extract_tar/$filename" 2>&1)
             exit_code=$?
             # Remove the temporary directory (local directory).
             rm -rf -- "$temp_dir_extract_tar"
@@ -518,18 +522,18 @@ _run_command() {
         _run_in_sandbox "$output_dir" "false" lzop -d -c -- "$input_file" >"$filename" 2>/dev/null
         ;;
     "rdsquashfs") std_output=$(_run_in_sandbox "$output_dir" "false" rdsquashfs -u . -- "$input_file" 2>&1) ;;
-    "tar,bzip2") std_output=$(_run_in_sandbox "$output_dir" "false" tar --extract --bzip2 --file="$input_file" 2>&1) ;;
-    "tar,gzip") std_output=$(_run_in_sandbox "$output_dir" "false" tar --extract --gzip --file="$input_file" 2>&1) ;;
+    "tar,bzip2") std_output=$(__cmd_tar --extract --bzip2 --file="$input_file" 2>&1) ;;
+    "tar,gzip") std_output=$(__cmd_tar --extract --gzip --file="$input_file" 2>&1) ;;
     "tar,lrzip") std_output=$(_run_in_sandbox "$output_dir" "false" lrztar -d "$input_file" 2>&1) ;;
-    "tar,lzip") std_output=$(_run_in_sandbox "$output_dir" "false" tar --extract --lzip --file="$input_file" 2>&1) ;;
+    "tar,lzip") std_output=$(__cmd_tar --extract --lzip --file="$input_file" 2>&1) ;;
     "tar,lz4") std_output=$(_run_in_sandbox "$output_dir" "false" lz4 -d -c -- "$input_file" | _run_in_sandbox "$output_dir" "false" tar xf -) ;;
-    "tar,lzma") std_output=$(_run_in_sandbox "$output_dir" "false" tar --extract --lzma --file="$input_file" 2>&1) ;;
-    "tar,lzop") std_output=$(_run_in_sandbox "$output_dir" "false" tar --extract --lzop --file="$input_file" 2>&1) ;;
-    "tar,xz") std_output=$(_run_in_sandbox "$output_dir" "false" tar --extract --xz --file="$input_file" 2>&1) ;;
+    "tar,lzma") std_output=$(__cmd_tar --extract --lzma --file="$input_file" 2>&1) ;;
+    "tar,lzop") std_output=$(__cmd_tar --extract --lzop --file="$input_file" 2>&1) ;;
+    "tar,xz") std_output=$(__cmd_tar --extract --xz --file="$input_file" 2>&1) ;;
     "tar,zstd") std_output=$(_run_in_sandbox "$output_dir" "false" zstd -f -d -c -- "$input_file" | _run_in_sandbox "$output_dir" "false" tar xf -) ;;
-    "tar") std_output=$(_run_in_sandbox "$output_dir" "false" tar --extract --file="$input_file" 2>&1) ;;
+    "tar") std_output=$(__cmd_tar --extract --file="$input_file" 2>&1) ;;
     "unrar")
-        std_output=$(_run_in_sandbox "$output_dir" "false" unrar x -p"$TASK_PASSWORD" -- "$input_file" 2>&1)
+        std_output=$(_run_in_sandbox "$output_dir" "false" unrar x -p"null" -- "$input_file" 2>&1)
         exit_code=$?
 
         if ((exit_code != 0)) && grep --quiet --ignore-case "password" <<<"$std_output"; then

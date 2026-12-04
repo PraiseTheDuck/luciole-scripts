@@ -65,24 +65,30 @@ _open_app() {
                 remote_path="/${BASH_REMATCH[2]}"
             fi
 
-            # Build SSH command, with optional remote path.
-            local ssh_cmd="ssh -t $remote_host \"cd $remote_path/; exec bash\""
+            # Pass the host and the remote command as separate arguments.
+            # The remote path is quoted for the remote shell only.
+            if [[ -z "$remote_host" ]]; then
+                continue
+            fi
+            local remote_cmd="exec bash"
+            if [[ -n "$remote_path" ]]; then
+                remote_cmd="cd $(printf '%q' "$remote_path") && exec bash"
+            fi
             case "$available_app" in
             gnome-terminal | mate-terminal)
-                $available_app -- bash -c "$ssh_cmd" &
+                "$available_app" -- ssh -t -- "$remote_host" "$remote_cmd" &
                 ;;
             ptyxis)
-                $available_app --new-window -- bash -c "$ssh_cmd" &
+                "$available_app" --new-window -- ssh -t -- "$remote_host" "$remote_cmd" &
                 ;;
             konsole | xfce4-terminal)
-                $available_app --hold -e "$ssh_cmd" &
+                "$available_app" --hold -e ssh -t -- "$remote_host" "$remote_cmd" &
                 ;;
             kitty | foot | alacritty)
-                $available_app -e bash -c "$ssh_cmd" &
+                "$available_app" -e ssh -t -- "$remote_host" "$remote_cmd" &
                 ;;
             *)
-                # Generic fallback.
-                $available_app -e "$ssh_cmd" &
+                "$available_app" -e ssh -t -- "$remote_host" "$remote_cmd" &
                 ;;
             esac
         else

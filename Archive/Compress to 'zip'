@@ -12,7 +12,7 @@ _main() {
     local output_dir=""
 
     # Execute initial checks.
-    if ! compgen -c 7z &>/dev/null && ! _command_exists "zip"; then
+    if ! _command_exists "7z" && ! _command_exists "7za" && ! _command_exists "zip"; then
         _check_dependencies "bsdtar"
     fi
     _display_wait_box ""
@@ -36,8 +36,7 @@ _main_task() {
         elif _command_exists "7za"; then
             _run_in_sandbox "$output_dir" "false" 7za "$@"
         else
-            _run_in_sandbox "$output_dir" "false" \
-                "$(compgen -c 7z | head -n 1)" "$@"
+            return 1
         fi
     }
 
@@ -61,7 +60,7 @@ _main_task() {
         if _command_exists "bsdtar"; then
             std_output=$(_run_in_sandbox "$output_dir" "false" bsdtar --strip-components 1 -a -cf \
                 "$output_file" -- . 2>&1)
-        elif compgen -c 7z &>/dev/null; then
+        elif _command_exists "7z" || _command_exists "7za"; then
             std_output=$(__cmd_7z a -snl \
                 "$output_file" -- . 2>&1)
         elif _command_exists "zip"; then
@@ -80,7 +79,7 @@ _main_task() {
         if _command_exists "bsdtar"; then
             std_output=$(_run_in_sandbox "$output_dir" "false" bsdtar -a -cf \
                 "$output_file" -- "$input_file_basename" 2>&1)
-        elif compgen -c 7z &>/dev/null; then
+        elif _command_exists "7z" || _command_exists "7za"; then
             std_output=$(__cmd_7z a -snl \
                 "$output_file" -- "$input_file_basename" 2>&1)
         elif _command_exists "zip"; then

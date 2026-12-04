@@ -50,28 +50,10 @@ TEMP_CONTROL_WAIT_BOX_DELAY="$TEMP_DIR/control_wait_box_delay"
 TEMP_CONTROL_WAIT_BOX_FIFO="$TEMP_DIR/control_wait_box_fifo"
 TEMP_DATA_TEXT_BOX="$TEMP_DIR/data_text_box"
 
-# User directories.
-USER_OPT_DIR="$HOME/.local/opt"
-
 # Message tags for displaying messages on terminal.
 MSG_ERROR="[\033[0;31mFAILED\033[0m]"
 MSG_INFO="[\033[0;32m INFO \033[0m]"
 MSG_WARNING="[\033[0;33m WARN \033[0m]"
-
-# Defines the priority order of package managers.
-PKG_MANAGER_PRIORITY=(
-    "pkgx"
-    "flatpak"
-    "nix-env"
-    "apt-get"
-    "rpm-ostree"
-    "dnf"
-    "pacman"
-    "zypper"
-    "guix"
-    "xbps-install"
-    "precompiled"
-)
 
 readonly \
     ACCESSED_RECENTLY_LINKS_TO_KEEP \
@@ -81,7 +63,6 @@ readonly \
     GUI_INFO_WIDTH \
     I18N_DIR \
     IGNORE_FIND_PATH \
-    PKG_MANAGER_PRIORITY \
     PREFIX_ERROR_LOG_FILE \
     PREFIX_OUTPUT_DIR \
     TEMP_CONTROL_DISPLAY_LOCKED \
@@ -93,8 +74,7 @@ readonly \
     TEMP_DIR_ITEMS_TO_REMOVE \
     TEMP_DIR_LOGS \
     TEMP_DIR_STORAGE_TEXT \
-    TEMP_DIR_TASK \
-    USER_OPT_DIR
+    TEMP_DIR_TASK
 
 # -----------------------------------------------------------------------------
 # SECTION: Global variables
@@ -615,10 +595,6 @@ _run_in_sandbox() {
         if [[ "$cmd" == "ping" ]]; then
             sandbox_args+=(--cap-add CAP_NET_RAW)
         fi
-        # NOTE: 'pdfannots' and 'ocrmypdf' need access to the local package.
-        if [[ "$cmd" == "pdfannots" ]] || [[ "$cmd" == "ocrmypdf" ]]; then
-            sandbox_args+=(--bind-try "$HOME/.pkgx" "$HOME/.pkgx")
-        fi
     fi
 
     "${sandbox_args[@]}" "$@"
@@ -678,138 +654,75 @@ _check_dependencies_clipboard() {
 # Function: _check_dependencies
 #
 # Description:
-#   This function checks each dependency key, determines the correct package
-#   for the active package manager, and installs missing packages if necessary.
+#   This function checks that each dependency command is available. It does
+#   not install packages. Missing commands are reported together, with an
+#   optional package-name hint for the system package manager, and the script
+#   exits.
 #
 # Parameters:
-#   $1 (dep_keys): A list of dependency keys. The list can be delimited either
-#      by a space ' ', a comma ',' or by a newline '\n'. These keys and its
-#      values are defined on file '.pkg-map.sh'.
+#   $1 (dep_keys): A list of command names. The list can be delimited by a
+#      space, a comma, or a newline.
 _check_dependencies() {
     local dep_keys=$1
-    local post_install_full=""
+    local manager=""
+    local dep_key=""
+    local package=""
+    local hint=""
+    local msg=""
+    local -a missing=()
 
     [[ -z "$dep_keys" ]] && return
 
-    # Step 1: Normalize and remove duplicates from the dependency list.
     dep_keys=$(tr "\n" " " <<<"$dep_keys")
     dep_keys=$(tr "," " " <<<"$dep_keys")
     dep_keys=$(_str_sort "$dep_keys" " " "true")
-
-    # List of pairs in the format "<pkg_manager>:<package>".
-    local pairs=""
-
-    # Step 2: Resolve the package names for each dependency key.
     dep_keys=$(tr " " "$FIELD_SEPARATOR" <<<"$dep_keys")
-    local dep_key=""
+
+    manager=$(_deps_system_manager || true)
+
     for dep_key in $dep_keys; do
-        local all_installed="false"
-        local definitions_found="false"
-        local pkg_manager=""
-        local pkg_manager_sel=""
-        local pkg_names=""
-        local pkg_names_sel=""
-        local post_install=""
-        local post_install_sel=""
-
-        for pkg_manager in "${PKG_MANAGER_PRIORITY[@]}"; do
-            if ! _command_exists "$pkg_manager" &&
-                [[ "$pkg_manager" != "precompiled" ]]; then
-                continue
-            fi
-
-            # Skip pkgx if the binary cannot be executed without errors.
-            if [[ "$pkg_manager" == "pkgx" ]] &&
-                ! _pkgx_in_sandbox -v &>/dev/null; then
-                continue
-            fi
-
-            # Retrieve the package names from '.pkg-map.sh'.
-            pkg_names=$(_deps_get_dependency_value \
-                "$dep_key" "$pkg_manager" "PKG_MAP")
-
-            [[ -z "$pkg_names" ]] && continue
-
-            # Retrieve the post install commands from '.pkg-map.sh'.
-            post_install=$(_deps_get_dependency_value \
-                "$dep_key" "$pkg_manager" "POST_INSTALL")
-
-            if [[ "$definitions_found" == "false" ]]; then
-                definitions_found="true"
-                pkg_manager_sel=$pkg_manager
-                pkg_names_sel=$pkg_names
-                post_install_sel=$post_install
-            fi
-
-            # The manager satisfies the dependency when
-            # every mapped package is installed.
-            all_installed="true"
-            local package_name=""
-            local pkg_names_check=""
-            pkg_names_check=$(tr " " "$FIELD_SEPARATOR" <<<"$pkg_names")
-            for package_name in $pkg_names_check; do
-                if ! _deps_is_package_installed \
-                    "$pkg_manager" "$package_name"; then
-                    all_installed="false"
-                    break
-                fi
-            done
-
-            [[ "$all_installed" == "true" ]] && break
-        done
-
-        # Dependency already satisfied by an installed package.
-        [[ "$all_installed" == "true" ]] && continue
-
-        # No mapped package is installed. A command already on 'PATH' still
-        # counts as satisfied, for example after a manual install.
+        [[ -z "$dep_key" ]] && continue
         _command_exists "$dep_key" && continue
 
-        # Abort if no package definition was found.
-        if [[ "$definitions_found" == "false" ]]; then
-            local msg=""
-            msg="$(_i18n 'Could not find a package for:')"
-            _display_error_box "$msg $dep_key"
-            _exit_script
+        hint="$dep_key"
+        if [[ -n "$manager" ]]; then
+            package=$(_deps_get_dependency_value \
+                "$dep_key" "$manager" "PKG_MAP" || true)
+            package=${package%%~*}
+            package=$(_str_collapse_char "$package" " ")
+            if [[ -n "$package" ]]; then
+                hint="$dep_key ($manager: $package)"
+            fi
         fi
-
-        # Append resolved packages as "<pkg_manager>:<package> ..." pairs.
-        pkg_names_sel=$(sed "s|^|$pkg_manager_sel:|g" <<<"$pkg_names_sel")
-        pkg_names_sel=$(sed "s| | $pkg_manager_sel:|g" <<<"$pkg_names_sel")
-        pairs+=" $pkg_names_sel"
-
-        # Append resolved post install commands as "cmd1;cmd2;cmd3;..." list.
-        if [[ -n "$post_install_sel" ]]; then
-            post_install_full+="$post_install_sel;"
-        fi
+        missing+=("$hint")
     done
 
-    # Sort and prepare the list of package pairs.
-    pairs=$(_str_sort "$pairs" " " "true")
+    ((${#missing[@]} == 0)) && return 0
 
-    # Step 3: Verify which packages need installation.
-    local packages_install=""
-
-    # Iterate over each "<pkg_manager>:<package>" pair.
-    pairs=$(tr " " "$FIELD_SEPARATOR" <<<"$pairs")
-    local pair=""
-    for pair in $pairs; do
-        local pkg_manager="${pair%%:*}"
-        local package="${pair#*:}"
-
-        # Skip if the package is already available.
-        if _deps_is_package_installed "$pkg_manager" "$package"; then
-            continue
-        fi
-
-        # Add package to the respective lists.
-        [[ -n "$package" ]] && packages_install+=" $pkg_manager:$package"
+    msg="$(_i18n 'Missing commands:')"
+    for hint in "${missing[@]}"; do
+        msg+=$'\n'"$hint"
     done
+    _display_error_box "$msg"
+    _exit_script
+}
 
-    post_install_full=$(_str_collapse_char "$post_install_full" ";")
+# Function: _deps_system_manager
+#
+# Description:
+#   This function prints the name of the system package manager used only as
+#   a hint next to a missing command. pkgx and precompiled downloads are not
+#   considered.
+_deps_system_manager() {
+    local candidate=""
 
-    # Step 4: Install missing packages and execute post-install actions.
-    _deps_install_missing_packages "$packages_install" "$post_install_full"
+    for candidate in apt-get dnf pacman zypper xbps-install; do
+        if _command_exists "$candidate"; then
+            printf "%s" "$candidate"
+            return 0
+        fi
+    done
+    return 1
 }
 
 # Function: _deps_get_dependency_value
@@ -893,531 +806,6 @@ _deps_get_dependency_value() {
 
     # If no match was found, return failure.
     return 1
-}
-
-_deps_install_missing_packages() {
-    local packages_install=$1
-    local post_install=$2
-
-    [[ -z "$packages_install" ]] && return
-
-    # Remove leading, trailing and duplicate spaces.
-    packages_install=$(_str_collapse_char "$packages_install" " ")
-
-    # Format the package names for display.
-    local pkg_names=""
-    pkg_names=$(tr " " "\n" <<<"$packages_install")
-    pkg_names=$(sed "s|~[^\n]*||g" <<<"$pkg_names")
-    pkg_names=$(sed "s|^\([a-z-]*\):\(.*\)|- \2 (\1)|g" <<<"$pkg_names")
-
-    local msg=""
-    msg+="$(_i18n 'The following packages are missing:')"
-    msg+="\n"
-    msg+="$pkg_names"
-    msg+="\n\n"
-    msg+="$(_i18n 'Would you like to install them?')"
-    if ! _display_question_box "$msg"; then
-        _exit_script
-    fi
-    _deps_install_packages "$packages_install" "$post_install"
-    _deps_installation_check "$packages_install"
-}
-
-# Function: _deps_install_packages
-#
-# Description:
-#   This function installs packages using the corresponding package manager
-#   defined for each one. The input list must contain pairs in the format
-#   "<pkg_manager>:<package>" separated by spaces.
-#
-# Parameters:
-#   $1 (pkg_list): A space-separated list of "<pkg_manager>:<package>" pairs.
-#   $2 (post_install): Optional. Command executed after all installations.
-#
-# Example:
-# _deps_install_packages "apt-get:curl dnf:wget pkgx:git"
-_deps_install_packages() {
-    local pairs=$1
-    local post_install=$2
-    local cmd_admin=""
-    local cmd_admin_available=""
-    local cmd_inst=""
-    local -A pkg_map=()
-
-    # Replace spaces with '$FIELD_SEPARATOR' for iteration.
-    pairs=$(tr " " "$FIELD_SEPARATOR" <<<"$pairs")
-
-    # Build a map of <pkg_manager> -> "pkg1 pkg2 ...".
-    local pair=""
-    for pair in $pairs; do
-        local pkg_manager="${pair%%:*}"
-        local package="${pair#*:}"
-        pkg_map["$pkg_manager"]+="$package "
-    done
-
-    # Determine admin command.
-    if ! _is_gui_session; then
-        _command_exists "sudo" && cmd_admin_available="sudo"
-    else
-        _command_exists "pkexec" && cmd_admin_available="pkexec"
-    fi
-
-    local msg=""
-    msg="$(_i18n 'Installing the packages. Please wait...')"
-    _display_wait_box_message "$msg" "0"
-
-    # Iterate over each detected package manager.
-    for pkg_manager in "${!pkg_map[@]}"; do
-        local packages="${pkg_map[$pkg_manager]}"
-        packages=$(_str_collapse_char "$packages" " ")
-        packages=$(sed "s|~[^ ]*||g" <<<"$packages")
-        [[ -z "$packages" ]] && continue
-
-        cmd_inst=""
-        cmd_admin="$cmd_admin_available"
-
-        # Define installation commands depending on the package manager.
-        case "$pkg_manager" in
-        "apt-get")
-            cmd_inst+="apt-get update;"
-            cmd_inst+="apt-get -y install $packages"
-            ;;
-        "pkgx")
-            local pkgs=""
-            local pkg=""
-            local pkgx_packages_dir="$HOME/.pkgx"
-            pkgs=$(tr " " "$FIELD_SEPARATOR" <<<"$packages")
-
-            # HACK: Workaround for pkgx. Force update the cache.
-            rm -rf -- "$HOME/.cache/pkgx"
-            rm -rf -- "$HOME/.local/share/pkgx"
-
-            # Create the packages directory if it does not exist.
-            if [[ ! -d "$pkgx_packages_dir" ]]; then
-                mkdir -- "$pkgx_packages_dir"
-            fi
-
-            for pkg in $pkgs; do
-                _pkgx_in_sandbox --silent +"$pkg" &>/dev/null
-            done
-            ;;
-        "dnf")
-            cmd_inst+="dnf check-update;"
-            cmd_inst+="dnf -y install $packages"
-            ;;
-        "flatpak")
-            cmd_inst+="flatpak install -y $packages"
-            ;;
-        "guix")
-            cmd_inst="guix package -i $packages"
-            ;;
-        "nix-env")
-            local nix_channel="nixpkgs"
-            if grep --quiet "ID=nixos" /etc/os-release 2>/dev/null; then
-                nix_channel="nixos"
-            fi
-            local pkgs=""
-            local pkg=""
-            pkgs=$(tr " " "$FIELD_SEPARATOR" <<<"$packages")
-            for pkg in $pkgs; do
-                nix-env -iA "$nix_channel.$pkg" &>/dev/null
-            done
-            ;;
-        "pacman")
-            cmd_inst+="pacman -Syy;"
-            cmd_inst+="pacman --noconfirm -S $packages"
-            ;;
-        "rpm-ostree")
-            cmd_inst+="rpm-ostree install $packages"
-            ;;
-        "xbps-install")
-            cmd_inst+="xbps-install -S;"
-            cmd_inst+="xbps-install -y -u xbps;"
-            cmd_inst+="xbps-install -y $packages"
-            ;;
-        "zypper")
-            cmd_inst+="zypper refresh;"
-            cmd_inst+="zypper --non-interactive install $packages"
-            ;;
-        "precompiled")
-            local architecture=""
-            architecture=$(uname -m 2>/dev/null)
-
-            local pkgs=""
-            local pkg=""
-            pkgs=$(tr " " "$FIELD_SEPARATOR" <<<"$packages")
-            for pkg in $pkgs; do
-                local download_url=""
-                download_url=$(_deps_get_dependency_value \
-                    "$pkg" "$architecture" "PRECOMPILED_URL")
-                download_url=$(_precompiled_resolve_url "$download_url")
-                _tarball_install_url \
-                    "$USER_OPT_DIR" "$pkg" "$download_url"
-            done
-            ;;
-        esac
-
-        # Execute installation.
-        if [[ -n "$cmd_inst" ]]; then
-            if [[ -n "$post_install" ]]; then
-                cmd_inst="$cmd_inst;$post_install"
-            fi
-
-            # If root privileges are required, prepend with 'sudo' or 'pkexec'.
-            $cmd_admin bash -c "$cmd_inst" &>/dev/null
-        fi
-    done
-
-    # Close the installation progress dialog.
-    _close_wait_box
-}
-
-# Function: _deps_installation_check
-#
-# Description:
-#   This function verifies whether the packages were successfully installed
-#   using their respective package managers. It checks each pair in the format
-#   "<pkg_manager>:<package>" one by one, ensuring that all dependencies are
-#   properly installed before proceeding.
-#
-# Parameters:
-#   $1 (pairs_check): A space-separated list of "<pkg_manager>:<package>".
-_deps_installation_check() {
-    local pairs=$1
-    local msg=""
-
-    # Replace spaces with '$FIELD_SEPARATOR' for iteration.
-    pairs=$(tr " " "$FIELD_SEPARATOR" <<<"$pairs")
-
-    # Iterate over each "<pkg_manager>:<package>" pair.
-    local pair=""
-    for pair in $pairs; do
-        local pkg_manager="${pair%%:*}"
-        local package="${pair#*:}"
-
-        if _deps_is_package_installed "$pkg_manager" "$package"; then
-            continue
-        fi
-
-        # Special case for 'rpm-ostree'.
-        if [[ "$pkg_manager" == "rpm-ostree" ]]; then
-            _deps_check_rpm_ostree_requires_reboot "$package"
-        fi
-
-        # If the package could not be installed, show an error and exit.
-        msg="$(_i18n 'Could not install the package:')"
-        _display_error_box "$msg $package ($pkg_manager)"
-        _exit_script
-    done
-}
-
-# Function: _deps_check_rpm_ostree_requires_reboot
-#
-# Description:
-#   This function checks if a package installed via 'rpm-ostree' requires a
-#   system reboot to take effect. If the package is found in the current
-#   deployment list, it indicates that a reboot is necessary.
-#
-# Parameters:
-#   $1 (package): The name of the package to check.
-_deps_check_rpm_ostree_requires_reboot() {
-    local package=$1
-    local msg=""
-    msg="$(_i18n 'The package was installed, but a system reboot is required.')"
-
-    # Check if the package appears in the 'rpm-ostree' deployment list.
-    if rpm-ostree status --json | jq -r ".deployments[0].packages[]" |
-        grep -qxF "$package"; then
-        _display_info_box "$msg ($package)"
-        _exit_script
-    fi
-}
-
-# Function: _deps_is_package_installed
-#
-# Description:
-#   This function checks if a specific package is installed using the given
-#   package manager.
-#
-# Parameters:
-#   $1 (pkg_manager): The package manager to use for the check.
-#      Supported values:
-#      - "apt-get"      : For Debian/Ubuntu systems.
-#      - "pkgx"         : For pkgx tool.
-#      - "dnf"          : For Fedora/RHEL systems.
-#      - "flatpak"      : For Flatpak packages.
-#      - "guix"         : For GNU Guix systems.
-#      - "nix-env"      : For Nix-based systems.
-#      - "pacman"       : For Arch Linux systems.
-#      - "rpm-ostree"   : For Fedora Atomic systems.
-#      - "xbps-install" : For Void Linux systems.
-#      - "zypper"       : For openSUSE systems.
-#   $2 (package): The name of the package to check.
-#
-# Returns:
-#   0 (true): If the package is installed.
-#   1 (false): If the package is not installed or an error occurs.
-_deps_is_package_installed() {
-    local pkg_manager=$1
-    local package=$2
-
-    # Keep only the package name after '~' for verification, used when install
-    # and check package names differ (e.g., on NixOS).
-    if [[ "$package" == *"~"* ]]; then
-        package=${package#*~}
-    fi
-
-    case "$pkg_manager" in
-    "apt-get")
-        if dpkg -s "$package" &>/dev/null; then
-            return 0
-        fi
-        ;;
-    "pkgx")
-        local pkgx_packages_dir="$HOME/.pkgx"
-        local pkgx_package_path=""
-        pkgx_package_path=${package%@*}
-        if [[ -d "$pkgx_packages_dir/$pkgx_package_path" ]]; then
-            # Load the environment variables for the installed package.
-            set -a
-            eval "$(_pkgx_in_sandbox --silent +"$package")" &>/dev/null
-            set +a
-            return 0
-        fi
-        ;;
-    "dnf")
-        if dnf repoquery --installed --qf "%{name}\n" |
-            grep -qxF "$package"; then
-            return 0
-        fi
-        ;;
-    "flatpak")
-        if flatpak list --app --columns=application |
-            grep -qxF "$package"; then
-            return 0
-        fi
-        ;;
-    "guix")
-        if guix package -I "$package" &>/dev/null; then
-            return 0
-        fi
-        ;;
-    "nix-env")
-        if nix-env -q | grep --quiet "^$package"; then
-            return 0
-        fi
-        ;;
-    "pacman")
-        if pacman -Q "$package" &>/dev/null; then
-            return 0
-        fi
-        ;;
-    "rpm-ostree")
-        _deps_check_rpm_ostree_requires_reboot "$package"
-        if rpm -qa --qf "%{name}\n" | grep -qxF "$package"; then
-            return 0
-        fi
-        ;;
-    "xbps-install")
-        if xbps-query -l | grep -q "^ii $package-"; then
-            return 0
-        fi
-        ;;
-    "zypper")
-        if zypper search --installed-only "$package" | grep --quiet "^i"; then
-            return 0
-        fi
-        ;;
-    "precompiled")
-        if [[ -d "$USER_OPT_DIR/$package" ]]; then
-            _add_path_env "$USER_OPT_DIR/$package"
-            return 0
-        fi
-        ;;
-    esac
-    return 1
-}
-
-# Function: _download_file
-#
-# Description:
-#   This function downloads a file from a URL.
-#
-# Parameters:
-#   $1 (url): The URL of the file to download.
-#   $2 (output_file): The path where the downloaded file is written.
-_download_file() {
-    local url=$1
-    local output_file=$2
-
-    if [[ -z "$url" ]] || [[ -z "$output_file" ]]; then
-        return 1
-    fi
-
-    local output_dir=""
-    output_dir=$(dirname -- "$output_file")
-
-    if _command_exists "curl"; then
-        _run_in_sandbox "$output_dir" "true" \
-            curl --fail --silent --location --output "$output_file" \
-            -- "$url" &>/dev/null || return 1
-    elif _command_exists "wget"; then
-        _run_in_sandbox "$output_dir" "true" \
-            wget --quiet --output-document="$output_file" \
-            -- "$url" &>/dev/null || return 1
-    elif _command_exists "axel"; then
-        _run_in_sandbox "$output_dir" "true" \
-            axel --quiet --output="$output_file" \
-            -- "$url" &>/dev/null || return 1
-    else
-        return 1
-    fi
-}
-
-# Function: _precompiled_resolve_url
-#
-# Description:
-#   This function resolves a precompiled download specification to a concrete
-#   tarball URL.
-#
-# Parameters:
-#   $1 (spec): A full tarball URL, or a specification in the format
-#      "github;username/repository;regex".
-_precompiled_resolve_url() {
-    local spec=$1
-    local regex=""
-    local url=""
-    local rest=""
-    local resolved_url=""
-
-    case "$spec" in
-    "github;"*)
-        rest="${spec#github;}"
-        url="${rest%%;*}"
-        regex="${rest#*;}"
-
-        local api_url=""
-        api_url="https://api.github.com/repos/${url}/releases/latest"
-        resolved_url=$(_url_grep "$api_url" "$regex")
-        ;;
-    *) resolved_url="$spec" ;;
-    esac
-
-    if [[ -z "$resolved_url" ]]; then
-        return 1
-    fi
-
-    printf "%s" "$resolved_url"
-}
-
-# Function: _url_grep
-#
-# Description:
-#   This function greps a URL for a pattern and returns the first match.
-#
-# Parameters:
-#   $1 (url): The URL to grep.
-#   $2 (regex): The regular expression to match.
-_url_grep() {
-    local url=$1
-    local regex=$2
-    local resolved_url=""
-
-    if [[ -z "$url" ]] || [[ -z "$regex" ]]; then
-        return
-    fi
-
-    if _command_exists "curl"; then
-        resolved_url=$(_run_in_sandbox "" "true" \
-            curl --fail --silent --location -- \
-            "$url" 2>/dev/null | grep --only-matching -m1 "$regex")
-    elif _command_exists "wget"; then
-        resolved_url=$(_run_in_sandbox "" "true" \
-            wget --quiet --output-document=- -- \
-            "$url" 2>/dev/null | grep --only-matching -m1 "$regex")
-    elif _command_exists "axel"; then
-        resolved_url=$(_run_in_sandbox "" "true" \
-            axel --quiet --output=/dev/stdout -- \
-            "$url" 2>/dev/null | grep --only-matching -m1 "$regex")
-    fi
-
-    printf "%s" "$resolved_url"
-}
-
-# Function: _tarball_install_url
-#
-# Description:
-#   This function downloads a tarball into an installation directory.
-#
-# Parameters:
-#   $1 (base_dir): The directory where the tarball is downloaded.
-#   $2 (output_dir): The directory where the archive contents are extracted.
-#      This path is relative to '$base_dir'.
-#   $3 (tarball_url): The URL of the tarball to download.
-_tarball_install_url() {
-    local base_dir=$1
-    local output_dir=$2
-    local tarball_url=$3
-    local tarball_file=""
-
-    if [[ -z "$base_dir" ]] || [[ -z "$output_dir" ]] ||
-        [[ -z "$tarball_url" ]]; then
-        return 1
-    fi
-
-    tarball_file=$(basename "$tarball_url")
-
-    mkdir --parents -- "$base_dir"
-    _directory_push "$base_dir" || return 1
-    _download_file "$tarball_url" "$tarball_file"
-    _tarball_extract "$tarball_file" "$output_dir" "true"
-    _directory_pop || return 1
-}
-
-# Function: _tarball_extract
-#
-# Description:
-#   This function extracts a tarball into a directory.
-#
-# Parameters:
-#   $1 (file): The path to the tarball to extract.
-#   $2 (output_dir): The directory where the archive contents are extracted.
-#   $3 (par_remove): Optional, default: "false". When "true", removes the
-#      tarball after extraction.
-_tarball_extract() {
-    local file=$1
-    local output_dir=$2
-    local par_remove=${3:-"false"}
-    local strip_components=0
-    local first_entry=""
-
-    # Detect whether the archive contains a top-level directory.
-    first_entry=$(_run_in_sandbox "" "false" \
-        tar --list --file="$file" | head -n 1)
-
-    if [[ "$first_entry" == */* ]]; then
-        strip_components=1
-    fi
-
-    mkdir --parents -- "$output_dir"
-    {
-        case $file in
-        *.tar.gz | *.tgz) _run_in_sandbox "$output_dir" "false" \
-            tar --extract --gzip --file="$file" \
-            --strip-components="$strip_components" --directory="$output_dir" ;;
-        *.tar.xz | *.txz) _run_in_sandbox "$output_dir" "false" \
-            tar --extract --xz --file="$file" \
-            --strip-components="$strip_components" --directory="$output_dir" ;;
-        *.tar.zst | *.tzst) _run_in_sandbox "$output_dir" "false" \
-            tar --extract --zstd --file="$file" \
-            --strip-components="$strip_components" --directory="$output_dir" ;;
-        esac
-    } &>/dev/null
-
-    # Remove the output directory when the extraction produced nothing.
-    rmdir -- "$output_dir" &>/dev/null
-
-    [[ "$par_remove" == "true" ]] && rm -f -- "$file"
 }
 
 # -----------------------------------------------------------------------------
@@ -2555,6 +1943,21 @@ _display_password_box_define() {
     printf "%s" "$password"
 }
 
+# Function: _password_store
+#
+# Description:
+#   This function stores a password in a file that only the current user can
+#   read. Parallel tasks read that file. The password is not exported.
+#
+# Parameters:
+#   $1 (password): The password to store.
+_password_store() {
+    local password=$1
+
+    printf '%s\n' "$password" >"$TEMP_DIR/passphrase"
+    chmod 600 -- "$TEMP_DIR/passphrase"
+}
+
 # Function: _display_question_box
 #
 # Description:
@@ -2908,28 +2311,6 @@ _display_gdbus_notify() {
 # -----------------------------------------------------------------------------
 # SECTION: System and environment
 # -----------------------------------------------------------------------------
-
-# Function: _add_path_env
-#
-# Description:
-#   This function adds a specified directory to the PATH environment variable
-#   if it exists and is not already included.
-#
-# Parameters:
-#   $1 (path): The directory path to add to the PATH environment variable.
-#
-# Returns:
-#   0 (true): If the directory was successfully added to PATH.
-#   1 (false): If the directory does not exist or is already in PATH.
-_add_path_env() {
-    local path=$1
-
-    if [[ -d "$path" ]] && [[ ":$PATH:" != *":$path:"* ]]; then
-        export PATH="$path:$PATH"
-        return 0
-    fi
-    return 1
-}
 
 # Function: _get_available_app
 #
@@ -4351,72 +3732,6 @@ _cmd_magick_in_sandbox() {
     fi
 }
 
-# Function: _pkgx_initialize
-#
-# Description:
-#   This function initializes the pkgx if it is installed in the user's local
-#   directory. The binary is added to PATH only when it actually runs.
-#   An executable bit is not enough: the dynamic linker can reject pkgx when
-#   the system glibc is older than the one it was built against.
-_pkgx_initialize() {
-    local pkgx_dir="$USER_OPT_DIR/pkgx"
-    local path_backup=$PATH
-
-    [[ -x "$pkgx_dir/pkgx" ]] && ! _command_exists "pkgx" || return 0
-
-    # Add to PATH temporarily so the sandbox can run it. Undo on failure.
-    _add_path_env "$pkgx_dir"
-    _pkgx_in_sandbox -v &>/dev/null || PATH=$path_backup
-}
-
-# Function: _pkgx_in_sandbox
-#
-# Description:
-#   This function runs the 'pkgx' command inside a sandbox using Bubblewrap.
-#
-# Parameters:
-#   $@ : Arguments to be passed to the 'pkgx' command.
-_pkgx_in_sandbox() {
-    if [[ "${SANDBOX_AVAILABLE:-}" != "true" ]]; then
-        LC_ALL=C pkgx "$@"
-        return
-    fi
-
-    mkdir --parents -- "$HOME/.cache/pkgx"
-    mkdir --parents -- "$HOME/.local/share/pkgx"
-    mkdir --parents -- "$HOME/.pkgx"
-    bwrap \
-        --ro-bind-try /bin /bin \
-        --ro-bind-try /lib /lib \
-        --ro-bind-try /lib64 /lib64 \
-        --ro-bind-try /sbin /sbin \
-        --ro-bind-try /usr /usr \
-        --ro-bind-try /etc/ca-certificates /etc/ca-certificates \
-        --ro-bind-try /etc/hosts /etc/hosts \
-        --ro-bind-try /etc/nsswitch.conf /etc/nsswitch.conf \
-        --ro-bind-try /etc/pki /etc/pki \
-        --ro-bind-try /etc/resolv.conf /etc/resolv.conf \
-        --ro-bind-try /etc/ssl /etc/ssl \
-        --ro-bind-try "$HOME/.local/opt/pkgx" "$HOME/.local/opt/pkgx" \
-        --dev /dev \
-        --proc /proc \
-        --tmpfs /tmp \
-        --unshare-all \
-        --share-net \
-        --die-with-parent \
-        --new-session \
-        --cap-drop ALL \
-        --hostname sandbox \
-        --clearenv \
-        --setenv HOME "$HOME" \
-        --setenv PATH "${PATH:-}" \
-        --setenv LC_ALL C \
-        --bind-try "$HOME/.cache/pkgx" "$HOME/.cache/pkgx" \
-        --bind-try "$HOME/.local/share/pkgx" "$HOME/.local/share/pkgx" \
-        --bind-try "$HOME/.pkgx" "$HOME/.pkgx" \
-        pkgx "$@"
-}
-
 # -----------------------------------------------------------------------------
 # SECTION: Internationalization (i18n)
 # -----------------------------------------------------------------------------
@@ -4598,7 +3913,6 @@ _i18n_initialize
 
 _sandbox_initialize
 
-_pkgx_initialize
 
 # NOTE: The upstream "Accessed recently" history is intentionally disabled for
 # Luciole. Luciole does not scan nested folders, so the extra submenu could

@@ -35,8 +35,7 @@ _main_task() {
         elif _command_exists "7za"; then
             _run_in_sandbox "$output_dir" "false" 7za "$@"
         else
-            _run_in_sandbox "$output_dir" "false" \
-                "$(compgen -c 7z | head -n 1)" "$@"
+            return 1
         fi
     }
 
@@ -57,7 +56,7 @@ _main_task() {
         _directory_push "$input_file" || return 1
 
         # Check for available compression tools and compress the directory accordingly.
-        if compgen -c 7z &>/dev/null; then
+        if _command_exists "7z" || _command_exists "7za"; then
             std_output=$(__cmd_7z a -snl -mx9 "$output_file" -- . 2>&1)
         else
             std_output=$(_run_in_sandbox "$output_dir" "false" bsdtar --strip-components 1 -a -cf "$output_file" -- . 2>&1)
@@ -71,7 +70,7 @@ _main_task() {
         input_file_basename=$(basename -- "$input_file")
 
         # Check for available compression tools and compress the file accordingly.
-        if compgen -c 7z &>/dev/null; then
+        if _command_exists "7z" || _command_exists "7za"; then
             std_output=$(__cmd_7z a -snl -mx9 "$output_file" -- "$input_file_basename" 2>&1)
         else
             std_output=$(_run_in_sandbox "$output_dir" "false" bsdtar -a -cf "$output_file" -- "$input_file_basename" 2>&1)
