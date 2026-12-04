@@ -10,7 +10,7 @@ _main() {
     local input_files=""
     local printer=""
 
-    _check_dependencies "lp" "lpstat"
+    _check_dependencies "lp" "lpstat" "noctalia"
     input_files=$(_get_files "par_type=file")
 
     printer=$(_select_printer) || _exit_script
@@ -71,8 +71,10 @@ _select_printer() {
         return 1
     fi
 
-    selected=$(_pick_label "$(_i18n 'Select the printer:')" "${names[@]}") ||
-        return 1
+    selected=$(printf '%s\n' "${names[@]}" |
+        noctalia dmenu -p "$(_i18n 'Select the printer:')") || return 1
+    selected=${selected%$'\n'}
+    selected=${selected%$'\r'}
 
     for name in "${names[@]}"; do
         [[ "$name" == "$selected" ]] && known="true"
@@ -82,36 +84,6 @@ _select_printer() {
         return 1
     fi
 
-    printf '%s' "$selected"
-}
-
-# A single text column. A radiolist asks Zenity for a second column and
-# that column comes back empty, so the printer name never matches.
-_pick_label() {
-    local prompt=$1
-    shift
-    local selected=""
-
-    if _command_exists "zenity"; then
-        selected=$(zenity --title "$(_get_script_name)" --list \
-            --hide-header --width="$GUI_BOX_WIDTH" --height="$GUI_BOX_HEIGHT" \
-            --text="$prompt" --column="" \
-            "$@" 2>/dev/null) || return 1
-    elif _command_exists "yad"; then
-        selected=$(yad --title "$(_get_script_name)" --list \
-            --no-headers --width="$GUI_BOX_WIDTH" --height="$GUI_BOX_HEIGHT" \
-            --text="$prompt" --column="" \
-            "$@" 2>/dev/null) || return 1
-    elif _command_exists "noctalia"; then
-        selected=$(printf '%s\n' "$@" | noctalia dmenu -p "$prompt") || return 1
-    else
-        _check_dependencies "zenity"
-        return 1
-    fi
-
-    selected=${selected%$'\r'}
-    selected=${selected%$'\n'}
-    [[ -n "$selected" ]] || return 1
     printf '%s' "$selected"
 }
 
