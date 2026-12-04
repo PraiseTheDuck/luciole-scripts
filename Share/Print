@@ -1,0 +1,206 @@
+#!/usr/bin/env bash
+# install_icon_kde=document-print
+
+# Source the file '.common-functions.sh'.
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)
+ROOT_DIR=$(grep --only-matching "^.*scripts[^/]*" <<<"$SCRIPT_DIR")
+source "$ROOT_DIR/.common-functions.sh"
+
+_main() {
+    local input_files=""
+    local printer=""
+
+    _check_dependencies "lp" "lpstat"
+    input_files=$(_get_files "par_type=file")
+
+    printer=$(_select_printer) || _exit_script
+    _display_wait_box "0"
+    _print_files "$input_files" "$printer"
+    _display_result_box ""
+}
+
+# One queue name per line. The default destination is first.
+# Same source as Flea: lpstat -e, with lpstat -d only to mark the default.
+_list_printers() {
+    local default_name=""
+    local name=""
+    local -a names=()
+    local -a ordered=()
+
+    while IFS= read -r name; do
+        name=${name%"${name##*[![:space:]]}"}
+        name=${name#"${name%%[![:space:]]*}"}
+        _valid_destination "$name" || continue
+        names+=("$name")
+    done < <(lpstat -e 2>/dev/null)
+
+    ((${#names[@]} == 0)) && return 1
+
+    default_name=$(lpstat -d 2>/dev/null |
+        sed -n 's/^system default destination: //p')
+    default_name=${default_name%"${default_name##*[![:space:]]}"}
+    default_name=${default_name#"${default_name%%[![:space:]]*}"}
+
+    for name in "${names[@]}"; do
+        if [[ -n "$default_name" && "$name" == "$default_name" ]]; then
+            ordered=("$name" "${ordered[@]}")
+        else
+            ordered+=("$name")
+        fi
+    done
+
+    printf '%s\n' "${ordered[@]}"
+}
+
+# CUPS queue names are short and cannot look like an option.
+_valid_destination() {
+    local name=$1
+    [[ -n "$name" && ${#name} -le 255 && "$name" != -* &&
+        "$name" =~ ^[A-Za-z0-9_./-]+$ ]]
+}
+
+_select_printer() {
+    local -a names=()
+    local name=""
+    local selected=""
+    local known="false"
+
+    mapfile -t names < <(_list_printers)
+    if ((${#names[@]} == 0)); then
+        _display_error_box "$(_i18n 'No printers found.')"
+        return 1
+    fi
+
+    selected=$(_pick_label "$(_i18n 'Select the printer:')" "${names[@]}") ||
+        return 1
+
+    for name in "${names[@]}"; do
+        [[ "$name" == "$selected" ]] && known="true"
+    done
+    if [[ "$known" != "true" ]] || ! _valid_destination "$selected"; then
+        _display_error_box "$(_i18n 'No printer selected.')"
+        return 1
+    fi
+
+    printf '%s' "$selected"
+}
+
+# A single text column. A radiolist asks Zenity for a second column and
+# that column comes back empty, so the printer name never matches.
+_pick_label() {
+    local prompt=$1
+    shift
+    local selected=""
+
+    if _command_exists "zenity"; then
+        selected=$(zenity --title "$(_get_script_name)" --list \
+            --hide-header --width="$GUI_BOX_WIDTH" --height="$GUI_BOX_HEIGHT" \
+            --text="$prompt" --column="" \
+            "$@" 2>/dev/null) || return 1
+    elif _command_exists "yad"; then
+        selected=$(yad --title "$(_get_script_name)" --list \
+            --no-headers --width="$GUI_BOX_WIDTH" --height="$GUI_BOX_HEIGHT" \
+            --text="$prompt" --column="" \
+            "$@" 2>/dev/null) || return 1
+    elif _command_exists "noctalia"; then
+        selected=$(printf '%s\n' "$@" | noctalia dmenu -p "$prompt") || return 1
+    else
+        _check_dependencies "zenity"
+        return 1
+    fi
+
+    selected=${selected%$'\r'}
+    selected=${selected%$'\n'}
+    [[ -n "$selected" ]] || return 1
+    printf '%s' "$selected"
+}
+
+_printable_kind() {
+    local mime=$1
+    case "$mime" in
+    application/pdf | text/* | image/* | application/rtf | \
+        application/msword | application/vnd.ms-* | \
+        application/vnd.oasis.opendocument* | \
+        application/vnd.openxmlformats-officedocument*)
+        return 0
+        ;;
+    *)
+        return 1
+        ;;
+    esac
+}
+
+_office_pdf() {
+    local input_file=$1
+    local tool=""
+    local outdir=""
+    local base=""
+    local pdf=""
+
+    if _command_exists "libreoffice"; then
+        tool="libreoffice"
+    elif _command_exists "soffice"; then
+        tool="soffice"
+    else
+        return 1
+    fi
+
+    outdir="$TEMP_DIR/print-office"
+    mkdir -p -- "$outdir"
+    "$tool" --headless --convert-to pdf --outdir "$outdir" -- \
+        "$input_file" >/dev/null 2>&1 || return 1
+
+    base=$(basename -- "$input_file")
+    base=${base%.*}
+    pdf="$outdir/$base.pdf"
+    [[ -f "$pdf" ]] || return 1
+    printf '%s' "$pdf"
+}
+
+_print_files() {
+    local input_files=$1
+    local printer=$2
+    local input_file=""
+    local mime=""
+    local target=""
+    local std_output=""
+
+    # Disable pathname expansion so names like '*' or '?' are not expanded
+    # when '$input_files' is unquoted (IFS splits only on '$FIELD_SEPARATOR').
+    set -f
+    for input_file in $input_files; do
+        mime=$(_get_file_mime "$input_file")
+        if ! _printable_kind "$mime"; then
+            _log_error \
+                "$(_i18n 'Select PDF, images, text or office documents to print.')" \
+                "$input_file" "" ""
+            continue
+        fi
+
+        target="$input_file"
+        case "$mime" in
+        application/pdf | text/* | image/*) ;;
+        *)
+            if target=$(_office_pdf "$input_file"); then
+                :
+            else
+                target="$input_file"
+            fi
+            ;;
+        esac
+
+        if [[ "$mime" == image/* ]]; then
+            std_output=$(lp -d "$printer" -n 1 -o fit-to-page -- \
+                "$target" 2>&1) ||
+                _log_error "$(_i18n 'Could not print the file.')" \
+                    "$input_file" "$std_output" ""
+        else
+            std_output=$(lp -d "$printer" -n 1 -- "$target" 2>&1) ||
+                _log_error "$(_i18n 'Could not print the file.')" \
+                    "$input_file" "$std_output" ""
+        fi
+    done
+    set +f
+}
+
+_main "$@"

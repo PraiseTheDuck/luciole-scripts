@@ -1,6 +1,6 @@
 # Luciole Scripts
 
-Shortened fork of [CheikhNaro/luciole-scripts](https://github.com/CheikhNaro/luciole-scripts) (from [cfgnunes/nautilus-scripts](https://github.com/cfgnunes/nautilus-scripts)) with reduced functionality. **275 actions** in **12 categories**.
+Shortened fork of [CheikhNaro/luciole-scripts](https://github.com/CheikhNaro/luciole-scripts) (from [cfgnunes/nautilus-scripts](https://github.com/cfgnunes/nautilus-scripts)) with reduced functionality. **278 actions** in **13 categories**.
 
 Luciole shows at most 64 scripts, so the installer puts one launcher per category in `~/.local/share/luciole/scripts` and the actions in a hidden folder. It only copies files. It does not install packages. A missing command is printed at install time and again when an action runs; install it yourself.
 

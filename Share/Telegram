@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# install_icon_kde=mail-send
+
+# Source the file '.common-functions.sh'.
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)
+ROOT_DIR=$(grep --only-matching "^.*scripts[^/]*" <<<"$SCRIPT_DIR")
+source "$ROOT_DIR/.common-functions.sh"
+
+_main() {
+    local input_files=""
+    local input_file=""
+    local -a paths=()
+
+    if _command_exists "Telegram"; then
+        :
+    elif _command_exists "telegram-desktop"; then
+        :
+    else
+        _check_dependencies "Telegram"
+    fi
+
+    input_files=$(_get_files "par_type=file")
+    _unset_global_variables_file_manager
+
+    set -f
+    for input_file in $input_files; do
+        paths+=("$input_file")
+    done
+    set +f
+
+    if _command_exists "Telegram"; then
+        Telegram -- "${paths[@]}" &
+    else
+        telegram-desktop -- "${paths[@]}" &
+    fi
+}
+
+_main "$@"

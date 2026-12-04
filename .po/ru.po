@@ -1981,5 +1981,29 @@ msgstr "Печатать на принтере по умолчанию?"
 msgid "Could not print the file."
 msgstr "Не удалось напечатать файл."
 
+msgid "Share"
+msgstr "Поделиться"
+
+msgid "Email"
+msgstr "Почта"
+
+msgid "KDE Connect"
+msgstr "KDE Connect"
+
+msgid "Telegram"
+msgstr "Telegram"
+
+msgid "Select the device:"
+msgstr "Выберите устройство:"
+
+msgid "No devices found."
+msgstr "Устройства не найдены."
+
+msgid "Could not share the file."
+msgstr "Не удалось отправить файл."
+
+msgid "Select PDF, images, text or office documents to print."
+msgstr "Для печати подходят PDF, изображения, текст и офисные документы."
+
 #~ msgid "EOF"
 #~ msgstr "EOF"

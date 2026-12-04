@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# install_icon_kde=mail-send
+
+# Source the file '.common-functions.sh'.
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)
+ROOT_DIR=$(grep --only-matching "^.*scripts[^/]*" <<<"$SCRIPT_DIR")
+source "$ROOT_DIR/.common-functions.sh"
+
+_main() {
+    local input_files=""
+    local input_file=""
+    local std_output=""
+    local -a args=()
+
+    _check_dependencies "xdg-email"
+    input_files=$(_get_files "par_type=file")
+    _unset_global_variables_file_manager
+
+    set -f
+    for input_file in $input_files; do
+        args+=(--attach "$input_file")
+    done
+    set +f
+
+    std_output=$(xdg-email "${args[@]}" 2>&1) || {
+        _display_error_box "$(_i18n 'Could not share the file.')"$'\n'"$std_output"
+        _exit_script
+    }
+}
+
+_main "$@"

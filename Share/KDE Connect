@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# install_icon_kde=smartphone
+
+# Source the file '.common-functions.sh'.
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)
+ROOT_DIR=$(grep --only-matching "^.*scripts[^/]*" <<<"$SCRIPT_DIR")
+source "$ROOT_DIR/.common-functions.sh"
+
+_main() {
+    local input_files=""
+    local device_id=""
+
+    _check_dependencies "kdeconnect-cli"
+    input_files=$(_get_files "par_type=file")
+    _unset_global_variables_file_manager
+
+    device_id=$(_select_device) || _exit_script
+    _display_wait_box "0"
+    _share_files "$input_files" "$device_id"
+    _display_result_box ""
+}
+
+_select_device() {
+    local line=""
+    local id=""
+    local name=""
+    local label=""
+    local selected=""
+    local -a ids=()
+    local -a labels=()
+    local i=0
+
+    while IFS= read -r line; do
+        [[ -z "$line" ]] && continue
+        id=${line%% *}
+        if [[ "$line" == *" "* ]]; then
+            name=${line#* }
+        else
+            name="$id"
+        fi
+        [[ "$id" =~ ^[0-9a-fA-F]+$ ]] || continue
+        label="$name"
+        for ((i = 0; i < ${#labels[@]}; i++)); do
+            [[ "${labels[$i]}" == "$label" ]] && label="$name ($id)"
+        done
+        ids+=("$id")
+        labels+=("$label")
+    done < <(kdeconnect-cli --list-available --id-name-only 2>/dev/null)
+
+    if ((${#ids[@]} == 0)); then
+        _display_error_box "$(_i18n 'No devices found.')"
+        return 1
+    fi
+
+    selected=$(_pick_label "$(_i18n 'Select the device:')" "${labels[@]}") ||
+        return 1
+
+    for ((i = 0; i < ${#labels[@]}; i++)); do
+        if [[ "${labels[$i]}" == "$selected" ]]; then
+            printf '%s' "${ids[$i]}"
+            return 0
+        fi
+    done
+
+    _display_error_box "$(_i18n 'No devices found.')"
+    return 1
+}
+
+_pick_label() {
+    local prompt=$1
+    shift
+    local selected=""
+
+    if _command_exists "zenity"; then
+        selected=$(zenity --title "$(_get_script_name)" --list \
+            --hide-header --width="$GUI_BOX_WIDTH" --height="$GUI_BOX_HEIGHT" \
+            --text="$prompt" --column="" \
+            "$@" 2>/dev/null) || return 1
+    elif _command_exists "yad"; then
+        selected=$(yad --title "$(_get_script_name)" --list \
+            --no-headers --width="$GUI_BOX_WIDTH" --height="$GUI_BOX_HEIGHT" \
+            --text="$prompt" --column="" \
+            "$@" 2>/dev/null) || return 1
+    elif _command_exists "noctalia"; then
+        selected=$(printf '%s\n' "$@" | noctalia dmenu -p "$prompt") || return 1
+    else
+        _check_dependencies "zenity"
+        return 1
+    fi
+
+    selected=${selected%$'\r'}
+    selected=${selected%$'\n'}
+    [[ -n "$selected" ]] || return 1
+    printf '%s' "$selected"
+}
+
+_share_files() {
+    local input_files=$1
+    local device_id=$2
+    local input_file=""
+    local std_output=""
+
+    set -f
+    for input_file in $input_files; do
+        std_output=$(kdeconnect-cli --device "$device_id" \
+            --share "$input_file" 2>&1) ||
+            _log_error "$(_i18n 'Could not share the file.')" \
+                "$input_file" "$std_output" ""
+    done
+    set +f
+}
+
+_main "$@"

@@ -356,6 +356,18 @@ declare -A PKG_MAP=(
         pkgx:
     "
 
+    ["kdeconnect-cli"]="
+        termux:
+        apt:    kdeconnect
+        dnf:    kdeconnect
+        pacman: kdeconnect
+        nix:    kdeconnect
+        zypper: kdeconnect
+        guix:
+        xbps:   kdeconnect
+        pkgx:
+    "
+
     ["lenspect"]="
         termux:
         apt:
@@ -382,6 +394,18 @@ declare -A PKG_MAP=(
     "
 
     ["lp"]="
+        termux:
+        apt:    cups-client
+        dnf:    cups-client
+        pacman: cups
+        nix:    cups
+        zypper: cups-client
+        guix:   cups
+        xbps:   cups
+        pkgx:
+    "
+
+    ["lpstat"]="
         termux:
         apt:    cups-client
         dnf:    cups-client
@@ -727,6 +751,18 @@ declare -A PKG_MAP=(
         zypper: wl-clipboard
         guix:   wl-clipboard
         xbps:   wl-clipboard
+        pkgx:
+    "
+
+    ["xdg-email"]="
+        termux:
+        apt:    xdg-utils
+        dnf:    xdg-utils
+        pacman: xdg-utils
+        nix:    xdg-utils
+        zypper: xdg-utils
+        guix:   xdg-utils
+        xbps:   xdg-utils
         pkgx:
     "
 
