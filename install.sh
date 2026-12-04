@@ -49,18 +49,6 @@ MANIFEST="$SCRIPTS_DIR/.luciole-scripts-manifest"
 STORE_DIR="$SCRIPTS_DIR/.luciole-actions"
 CATEGORY_MENU_SOURCE="$SCRIPT_DIR/.category-menu.sh"
 
-# Groups proposed by default (62 scripts). They cover everyday file handling
-# without reaching the Luciole limit of 64 entries.
-RECOMMENDED_GROUPS=(
-    "Archive"
-    "Checksum"
-    "Clipboard"
-    "Directories and Files"
-    "Open with"
-    "Rename files"
-    "Security and Backup"
-)
-
 # -----------------------------------------------------------------------------
 # SECTION: Output helpers
 # -----------------------------------------------------------------------------
@@ -105,29 +93,27 @@ Options:
   -h, --help              Show this help.
   -l, --list              List categories and groups with their script counts.
   -m, --mode MODE         Layout: categories (default) or flat.
-  -a, --all               Select every group.
-  -r, --recommended       Select the default set of groups (62 actions).
-  -g, --group PATH        Select one group (repeatable). PATH is an id from --list.
-  -c, --category NAME     Select all groups of a top-level category (repeatable).
+  -a, --all               Install every group.
+  -g, --group PATH        Install one group (repeatable). PATH is an id from --list.
+  -c, --category NAME     Install every group of a category (repeatable).
   -x, --exclude NAME      Exclude a group id or a category (repeatable).
       --lang CODE         Name language: auto (default), en, or a .po code (e.g. fr).
       --dry-run           Show what would be installed, change nothing.
-  -f, --force             Allow more than $MAX_SCRIPTS scripts in flat mode, and
-                          overwrite existing scripts that are not ours.
   -y, --yes               Do not ask for confirmation.
 
-Without a selection option, an interactive menu is shown. In categories mode
-the default choice is every category; in flat mode it is the recommended set.
+Without a selection option, the group list is shown. Enter a few numbers, or
+press Enter to install everything. Without a terminal, categories mode
+installs every group. Flat mode needs --group, --category, or --all.
 
 Destination:
   $SCRIPTS_DIR
 
 Examples:
-  $0                              # category menus, interactive
-  $0 --all                        # every category and every action
-  $0 --recommended                # everyday actions, still grouped by category
+  $0                              # choose groups, or Enter for everything
+  $0 --all                        # every group
+  $0 --group "Open with"
   $0 --group "Image/Image: Convert"
-  $0 --mode flat --recommended    # old flat layout (62 scripts)
+  $0 --category Document
 EOF
 }
 
@@ -386,15 +372,9 @@ _check_name_collisions() {
 
     ((${#conflicts[@]} == 0)) && return 0
 
-    if [[ "$OPT_FORCE" == "true" ]]; then
-        _warn "Overwriting existing script(s) because --force is in effect:"
-        printf "  %s\n" "${conflicts[@]}"
-        return 0
-    fi
-
     _error "These existing scripts are not managed by $APP_NAME:"
     printf "  %s\n" "${conflicts[@]}" >&2
-    _error "Move them away, or pass --force to overwrite them."
+    _error "Move them away before installing."
     return 1
 }
 
@@ -447,21 +427,10 @@ declare -a EXCLUDE_GROUPS=()
 declare -a SELECTED_CATEGORIES=()
 MODE="categories"
 OPT_ALL="false"
-OPT_RECOMMENDED="false"
 OPT_LIST="false"
 OPT_DRY_RUN="false"
-OPT_FORCE="false"
 OPT_YES="false"
 LANG_OPTION="auto"
-
-_group_exists() {
-    local wanted=$1
-    local id=""
-    for id in "${GROUP_IDS[@]}"; do
-        [[ "$id" == "$wanted" ]] && return 0
-    done
-    return 1
-}
 
 _group_index() {
     local wanted=$1
@@ -505,16 +474,6 @@ _add_category() {
     return 0
 }
 
-_add_recommended() {
-    local id=""
-    for id in "${RECOMMENDED_GROUPS[@]}"; do
-        if _group_exists "$id"; then
-            _add_group_id "$id" || return 1
-        fi
-    done
-    return 0
-}
-
 _category_index() {
     local wanted=$1
     local i=0
@@ -525,19 +484,6 @@ _category_index() {
         fi
     done
     return 1
-}
-
-_select_category_index() {
-    local idx=$1
-    local category=${CATEGORY_IDS[$idx]}
-    local i=0
-
-    for i in "${!GROUP_IDS[@]}"; do
-        if [[ "${GROUP_IDS[$i]}" == "$category" ||
-            "${GROUP_IDS[$i]}" == "$category/"* ]]; then
-            SELECTED[$i]="true"
-        fi
-    done
 }
 
 _collect_selected_categories() {
@@ -556,57 +502,7 @@ _collect_selected_categories() {
     done
 }
 
-# Parse a category selection expression such as "1 3 5-7 all recommended none".
-_apply_category_selection_expression() {
-    local expression=$1
-    local -a tokens=()
-    local token=""
-    local low=0
-    local high=0
-    local n=0
-
-    read -r -a tokens <<<"$expression"
-    for token in "${tokens[@]}"; do
-        case "$token" in
-        "all")
-            for n in "${!GROUP_IDS[@]}"; do SELECTED[$n]="true"; done
-            ;;
-        "none")
-            for n in "${!GROUP_IDS[@]}"; do SELECTED[$n]="false"; done
-            ;;
-        "recommended" | "default")
-            for n in "${!GROUP_IDS[@]}"; do SELECTED[$n]="false"; done
-            _add_recommended || return 1
-            ;;
-        *)
-            if [[ "$token" =~ ^[0-9]+$ ]]; then
-                n=$((token - 1))
-                if ((n < 0 || n >= ${#CATEGORY_IDS[@]})); then
-                    _error "Number out of range: $token"
-                    return 1
-                fi
-                _select_category_index "$n"
-            elif [[ "$token" =~ ^([0-9]+)-([0-9]+)$ ]]; then
-                low=${BASH_REMATCH[1]}
-                high=${BASH_REMATCH[2]}
-                for ((n = low; n <= high; n++)); do
-                    if ((n < 1 || n > ${#CATEGORY_IDS[@]})); then
-                        _error "Number out of range: $n"
-                        return 1
-                    fi
-                    _select_category_index "$((n - 1))"
-                done
-            else
-                _error "Invalid selection: $token"
-                return 1
-            fi
-            ;;
-        esac
-    done
-    return 0
-}
-
-# Parse a selection expression such as "1 3 5-7 all recommended none".
+# Parse a selection expression such as "1 3 5-7 all none".
 _apply_selection_expression() {
     local expression=$1
     local -a tokens=()
@@ -623,10 +519,6 @@ _apply_selection_expression() {
             ;;
         "none")
             for n in "${!GROUP_IDS[@]}"; do SELECTED[$n]="false"; done
-            ;;
-        "recommended" | "default")
-            for n in "${!GROUP_IDS[@]}"; do SELECTED[$n]="false"; done
-            _add_recommended || return 1
             ;;
         *)
             if [[ "$token" =~ ^[0-9]+$ ]]; then
@@ -664,11 +556,11 @@ _interactive_select() {
     _print_groups
     printf "\n"
     printf "Select groups by number (example: 1 3 5-7).\n"
-    printf "Use 'recommended' or press Enter for the default set, 'all', or 'none': "
+    printf "Press Enter or type 'all' to install everything, or 'none': "
     read -r answer || return 1
 
     [[ "$answer" == "q" || "$answer" == "quit" ]] && return 1
-    [[ -z "$answer" ]] && answer="recommended"
+    [[ -z "$answer" ]] && answer="all"
 
     _apply_selection_expression "$answer" || return 1
 
@@ -680,42 +572,6 @@ _interactive_select() {
         fi
     done
     printf "Total: %d script(s)\n" "$count"
-}
-
-_interactive_select_categories() {
-    local answer=""
-    local category=""
-    local cat_count=0
-    local g=0
-    local count=0
-
-    _print_categories
-    printf "\n"
-    printf "Select categories by number (example: 1 3 5-7).\n"
-    printf "Press Enter for all categories, or type 'none': "
-    read -r answer || return 1
-
-    [[ "$answer" == "q" || "$answer" == "quit" ]] && return 1
-    [[ -z "$answer" ]] && answer="all"
-
-    _apply_category_selection_expression "$answer" || return 1
-
-    _collect_selected_categories
-    printf "\nSelected categories:\n"
-    for category in "${SELECTED_CATEGORIES[@]}"; do
-        cat_count=0
-        for g in "${!GROUP_IDS[@]}"; do
-            [[ "${SELECTED[$g]}" == "true" ]] || continue
-            if [[ "${GROUP_IDS[$g]}" == "$category" ||
-                "${GROUP_IDS[$g]}" == "$category/"* ]]; then
-                cat_count=$((cat_count + GROUP_COUNTS[g]))
-            fi
-        done
-        printf "  - %s (%d actions)\n" "$(_i18n "$category")" "$cat_count"
-        count=$((count + cat_count))
-    done
-    printf "Total: %d action(s) in %d category menu(s)\n" \
-        "$count" "${#SELECTED_CATEGORIES[@]}"
 }
 
 # -----------------------------------------------------------------------------
@@ -832,15 +688,10 @@ _install_flat() {
         return 1
     fi
 
-    if ((total > MAX_SCRIPTS)) && [[ "$OPT_FORCE" != "true" ]]; then
-        _error "$total scripts selected, but Luciole displays at most $MAX_SCRIPTS."
-        _error "Select fewer groups (see --list) or pass --force to install anyway."
-        _error "With --force, Luciole may expose only an arbitrary subset of the files."
-        return 1
-    fi
-
     if ((total > MAX_SCRIPTS)); then
-        _warn "$total scripts selected. Luciole displays at most $MAX_SCRIPTS; --force is in effect."
+        _error "$total scripts selected, but Luciole displays at most $MAX_SCRIPTS."
+        _error "Select fewer groups (see --list), or use categories mode."
+        return 1
     fi
 
     if ! _check_name_collisions "${installed_names[@]}"; then
@@ -925,9 +776,9 @@ _install_categories() {
         hub_taken["$hub"]="true"
     done
 
-    if ((${#hub_names[@]} > MAX_SCRIPTS)) && [[ "$OPT_FORCE" != "true" ]]; then
+    if ((${#hub_names[@]} > MAX_SCRIPTS)); then
         _error "${#hub_names[@]} category menus selected, but Luciole displays at most $MAX_SCRIPTS."
-        _error "Select fewer categories (see --list) or pass --force to install anyway."
+        _error "Select fewer categories (see --list)."
         return 1
     fi
 
@@ -1001,8 +852,6 @@ _main() {
     local count=0
     local answer=""
     local explicit_selection="false"
-    local rec_count=0
-    local rec_id=""
     local exclude_category=""
 
     while (($# > 0)); do
@@ -1037,10 +886,6 @@ _main() {
             ;;
         -a | --all)
             OPT_ALL="true"
-            explicit_selection="true"
-            ;;
-        -r | --recommended)
-            OPT_RECOMMENDED="true"
             explicit_selection="true"
             ;;
         -g | --group)
@@ -1081,7 +926,6 @@ _main() {
             shift
             ;;
         --dry-run) OPT_DRY_RUN="true" ;;
-        -f | --force) OPT_FORCE="true" ;;
         -y | --yes) OPT_YES="true" ;;
         *)
             _error "Unknown option: $arg"
@@ -1105,14 +949,8 @@ _main() {
         _print_categories
         printf "\n"
         _print_groups
-        for rec_id in "${RECOMMENDED_GROUPS[@]}"; do
-            if n=$(_group_index "$rec_id"); then
-                rec_count=$((rec_count + GROUP_COUNTS[n]))
-            fi
-        done
-        printf "\nDefault selection (%d actions): %s\n" \
-            "$rec_count" "${RECOMMENDED_GROUPS[*]}"
-        printf "Default mode: categories (one menu per category, all actions available).\n"
+        printf "\nInstall every group with --all, or pass --group with an id from the list above.\n"
+        printf "Default mode: categories (one menu per category).\n"
         printf "Use --mode flat to install actions directly (limit: %d).\n" "$MAX_SCRIPTS"
         return 0
     fi
@@ -1133,10 +971,6 @@ _main() {
         done
     fi
 
-    if [[ "$OPT_RECOMMENDED" == "true" ]]; then
-        _add_recommended || return 1
-    fi
-
     for value in "${SELECT_CATEGORIES[@]}"; do
         _add_category "$value" || return 1
     done
@@ -1145,24 +979,18 @@ _main() {
         _add_group_id "$value" || return 1
     done
 
-    # No explicit selection: use a sensible default.
+    # No explicit selection: ask for groups, or install everything.
     if [[ "$explicit_selection" != "true" ]]; then
-        if [[ "$MODE" == "categories" ]]; then
-            if [[ -t 0 && "$OPT_YES" != "true" ]]; then
-                _interactive_select_categories || return 1
-            else
-                _info "No selection given; selecting every category."
-                for i in "${!GROUP_IDS[@]}"; do
-                    SELECTED[$i]="true"
-                done
-            fi
+        if [[ -t 0 && "$OPT_YES" != "true" ]]; then
+            _interactive_select || return 1
+        elif [[ "$MODE" == "categories" ]]; then
+            _info "No selection given; selecting every group."
+            for i in "${!GROUP_IDS[@]}"; do
+                SELECTED[$i]="true"
+            done
         else
-            if [[ -t 0 && "$OPT_YES" != "true" ]]; then
-                _interactive_select || return 1
-            else
-                _error "No group selected. Use --list, --group, --category, or --all."
-                return 2
-            fi
+            _error "No group selected. Use --list, --group, --category, or --all."
+            return 2
         fi
     fi
 
@@ -1198,16 +1026,14 @@ _main() {
     _collect_selected_categories
 
     if [[ "$MODE" == "categories" ]]; then
-        if ((${#SELECTED_CATEGORIES[@]} > MAX_SCRIPTS)) &&
-            [[ "$OPT_FORCE" != "true" ]]; then
+        if ((${#SELECTED_CATEGORIES[@]} > MAX_SCRIPTS)); then
             _error "${#SELECTED_CATEGORIES[@]} category menus selected, but Luciole displays at most $MAX_SCRIPTS."
-            _error "Select fewer categories (see --list) or pass --force to install anyway."
+            _error "Select fewer categories (see --list)."
             return 1
         fi
-    elif ((count > MAX_SCRIPTS)) && [[ "$OPT_FORCE" != "true" ]]; then
+    elif ((count > MAX_SCRIPTS)); then
         _error "$count scripts selected, but Luciole displays at most $MAX_SCRIPTS."
-        _error "Select fewer groups (see --list) or pass --force to install anyway."
-        _error "With --force, Luciole may expose only an arbitrary subset of the files."
+        _error "Select fewer groups (see --list), or use categories mode."
         return 1
     fi
 

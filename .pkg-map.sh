@@ -381,6 +381,18 @@ declare -A PKG_MAP=(
         pkgx:   fragglet.github.io/lhasa
     "
 
+    ["lp"]="
+        termux:
+        apt:    cups-client
+        dnf:    cups-client
+        pacman: cups
+        nix:    cups
+        zypper: cups-client
+        guix:   cups
+        xbps:   cups
+        pkgx:
+    "
+
     ["lrzip"]="
         termux: lrzip
         apt:    lrzip
@@ -961,17 +973,6 @@ declare -A PKG_MAP=(
     "
 
 
-    ["tmux"]="
-        termux: tmux
-        apt:    tmux
-        dnf:    tmux
-        pacman: tmux
-        nix:    tmux
-        zypper: tmux
-        guix:   tmux
-        xbps:   tmux
-        pkgx:   github.com/tmux/tmux
-    "
 )
 
 # Description:

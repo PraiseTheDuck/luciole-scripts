@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# install_icon_kde=document-print
+
+# Source the file '.common-functions.sh'.
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)
+ROOT_DIR=$(grep --only-matching "^.*scripts[^/]*" <<<"$SCRIPT_DIR")
+source "$ROOT_DIR/.common-functions.sh"
+
+_main() {
+    local input_files=""
+    local printer=""
+
+    _check_dependencies "lp"
+    input_files=$(_get_files "par_type=file")
+
+    printer=$(_select_printer)
+    _display_wait_box "0"
+    _print_files "$input_files" "$printer"
+    _display_result_box ""
+}
+
+# Print one destination name per line. The default destination comes first.
+_list_printers() {
+    local default_name=""
+    local printers=""
+    local ordered=""
+    local name=""
+
+    _command_exists "lpstat" || return 1
+
+    default_name=$(lpstat -d 2>/dev/null |
+        sed -n 's/^system default destination: //p')
+    default_name=$(_str_collapse_char "$default_name" " ")
+
+    printers=$(lpstat -e 2>/dev/null | sed '/^[[:space:]]*$/d')
+    if [[ -z "$printers" ]]; then
+        printers=$(lpstat -p 2>/dev/null |
+            sed -n 's/^printer \([^[:space:]][^[:space:]]*\).*/\1/p')
+    fi
+    [[ -z "$printers" ]] && return 1
+
+    if [[ -n "$default_name" ]] &&
+        grep -Fxq -- "$default_name" <<<"$printers"; then
+        ordered="$default_name"
+        while IFS= read -r name; do
+            [[ -z "$name" || "$name" == "$default_name" ]] && continue
+            ordered+=$'\n'"$name"
+        done <<<"$printers"
+        printers=$ordered
+    fi
+
+    printf "%s\n" "$printers"
+}
+
+_select_printer() {
+    local printers=""
+    local selected=""
+    local name=""
+    local known="false"
+    local msg=""
+
+    if ! _command_exists "lpstat"; then
+        msg="$(_i18n 'Print on the default printer?')"
+        if ! _display_question_box "$msg"; then
+            _exit_script
+        fi
+        printf ""
+        return 0
+    fi
+
+    if ! printers=$(_list_printers); then
+        _display_error_box "$(_i18n 'No printers found.')"
+        _exit_script
+    fi
+
+    selected=$(_display_select_box "$printers" \
+        "--column:$(_i18n 'Printer')" \
+        "radiolist" "first" \
+        "$(_i18n 'Select the printer:')")
+
+    while IFS= read -r name; do
+        [[ "$name" == "$selected" ]] && known="true"
+    done <<<"$printers"
+
+    if [[ "$known" != "true" ]]; then
+        _display_error_box "$(_i18n 'No printer selected.')"
+        _exit_script
+    fi
+
+    printf "%s" "$selected"
+}
+
+_print_files() {
+    local input_files=$1
+    local printer=$2
+    local input_file=""
+    local std_output=""
+
+    # Disable pathname expansion so names like '*' or '?' are not expanded
+    # when '$input_files' is unquoted (IFS splits only on '$FIELD_SEPARATOR').
+    set -f
+    for input_file in $input_files; do
+        if [[ -n "$printer" ]]; then
+            std_output=$(lp -d "$printer" -- "$input_file" 2>&1) ||
+                _log_error "$(_i18n 'Could not print the file.')" \
+                    "$input_file" "$std_output" ""
+        else
+            std_output=$(lp -- "$input_file" 2>&1) ||
+                _log_error "$(_i18n 'Could not print the file.')" \
+                    "$input_file" "$std_output" ""
+        fi
+    done
+    set +f
+}
+
+_main "$@"
