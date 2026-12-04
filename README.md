@@ -23,7 +23,7 @@ Clicking a launcher opens the **Noctalia dmenu picker** (`noctalia dmenu`) listi
 ## Install
 
 ```sh
-git clone https://github.com/CheikhNaro/luciole-scripts.git
+git clone https://github.com/PraiseTheDuck/luciole-scripts.git
 cd luciole-scripts
 ./install.sh          # all 13 categories
 ./install.sh --recommended   # curated set (62 actions)
